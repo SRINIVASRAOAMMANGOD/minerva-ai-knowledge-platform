@@ -6,7 +6,7 @@ import requests
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
 
 from rag.config import LLM_MAX_RETRIES, LLM_TIMEOUT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_URL
-from rag.store import search
+from rag.qdrant_store import search
 
 logger = logging.getLogger(__name__)
 
@@ -29,9 +29,17 @@ def _call_llm(prompt: str, model: str, api_key: str) -> str:
     return response.json()["choices"][0]["message"]["content"]
 
 
-def answer_question(question: str) -> dict:
+def answer_question(
+    question: str,
+    *,
+    owner_id: int | None = None,
+    guest_session_id: int | None = None,
+) -> dict:
     t0 = time.time()
-    matches = search(question)
+    if owner_id is not None or guest_session_id is not None:
+        matches = search(question, owner_id=owner_id, guest_session_id=guest_session_id)
+    else:
+        matches = search(question)
     logger.debug("Search completed in %.3fs, %d match(es)", time.time() - t0, len(matches))
 
     for i, m in enumerate(matches, 1):

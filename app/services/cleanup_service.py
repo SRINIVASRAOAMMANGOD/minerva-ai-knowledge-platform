@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.services.guest_service import get_guest_upload_dir
 from database.repositories import GuestSessionRepository
-from rag.store import delete_document_chunks
+from rag.qdrant_store import delete_document_chunks
 
 logger = logging.getLogger(__name__)
 

@@ -12,7 +12,8 @@ The platform uses three storage layers:
 | Layer | Technology | Purpose |
 |---|---|---|
 | **Relational Store** | PostgreSQL (via SQLAlchemy 2.x + Alembic; SQLite fallback for local dev) | Users, document metadata/status, conversations, and chat messages |
-| **Vector Store** | [ChromaDB](https://www.trychroma.com/) (`PersistentClient`) | Document chunks + 384-dim BGE embeddings with cosine distance |
+| **Vector Store (Primary)** | [Qdrant](https://qdrant.tech/) | Document chunk embeddings (`1536`-dim cosine) + tenant ownership payloads (`owner_id`, `guest_session_id`, `document_id`) |
+| **Vector Store (Legacy Migration Source)** | [ChromaDB](https://www.trychroma.com/) (`PersistentClient`) | Preserved read-only for `scripts/migrate_chroma_to_qdrant.py` |
 | **File System** | Local disk (`data/uploads/`) | Raw uploaded files (PDF, TXT, MD) |
 
 ---

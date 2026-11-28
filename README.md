@@ -55,7 +55,8 @@ Final Answer + Sources
 
 ## Vector Database
 
-* ChromaDB
+* Qdrant (primary, with tenant-isolated payload filtering; local `data/qdrant/` in dev, remote Qdrant Cloud/Server in production)
+* ChromaDB (preserved as read-only migration source via `python -m scripts.migrate_chroma_to_qdrant`)
 
 ## Embeddings
 

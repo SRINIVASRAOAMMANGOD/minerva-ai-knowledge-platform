@@ -45,7 +45,13 @@ def ask_question(
                     )
 
     try:
-        result = ask(request.question, db, request.conversation_id)
+        result = ask(
+            request.question,
+            db,
+            request.conversation_id,
+            owner_id=user.id if user else None,
+            guest_session_id=guest.id if guest else None,
+        )
         return AnswerResponse(answer=result["answer"], sources=result["sources"])
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

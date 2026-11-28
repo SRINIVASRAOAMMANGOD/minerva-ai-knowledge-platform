@@ -23,7 +23,7 @@ from app.services.storage_service import (
 from database.models import Document
 from database.repositories import DocumentRepository
 from rag.documents import save_and_load, split_text
-from rag.store import _doc_name, add_documents, delete_document_chunks
+from rag.qdrant_store import _doc_name, add_documents, delete_document_chunks
 
 logger = logging.getLogger(__name__)
 MAX_UPLOAD_SIZE_BYTES: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "10")) * 1024 * 1024
@@ -152,7 +152,13 @@ async def ingest_document(
 
     try:
         doc_override = chroma_doc_name if guest_session_id is not None else None
-        chunk_count = add_documents(docs, doc_name_override=doc_override)
+        chunk_count = add_documents(
+            docs,
+            doc_name_override=doc_override,
+            document_id=doc_record.id,
+            guest_session_id=guest_session_id,
+            filename=display_name,
+        )
         repo.mark_indexed(doc_record.id, chunk_count)
         return {
             "filename": display_name,
@@ -213,7 +219,13 @@ async def _ingest_registered_user_document(
 
     try:
         repo.mark_processing(doc_record.id)
-        chunk_count = add_documents(docs, doc_name_override=chroma_doc_name)
+        chunk_count = add_documents(
+            docs,
+            doc_name_override=chroma_doc_name,
+            document_id=doc_record.id,
+            owner_id=owner_id,
+            filename=display_name,
+        )
         repo.mark_processed(doc_record.id, chunk_count)
         logger.info(
             "Processed user document id=%d owner=%d chunks=%d",
@@ -245,7 +257,13 @@ def retry_document_processing(doc: Document, db: Session) -> dict:
     repo = DocumentRepository(db)
     try:
         repo.mark_processing(doc.id)
-        chunk_count = add_documents(docs, doc_name_override=doc.chroma_doc_name)
+        chunk_count = add_documents(
+            docs,
+            doc_name_override=doc.chroma_doc_name,
+            document_id=doc.id,
+            owner_id=doc.owner_id,
+            filename=doc.filename,
+        )
         repo.mark_processed(doc.id, chunk_count)
         return {
             "filename": doc.filename,

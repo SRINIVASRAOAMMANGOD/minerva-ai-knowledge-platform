@@ -13,3 +13,4 @@ pydantic[email]
 argon2-cffi
 PyJWT
 boto3
+qdrant-client

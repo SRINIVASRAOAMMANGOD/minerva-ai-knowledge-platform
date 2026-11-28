@@ -16,12 +16,20 @@ def ask(
     question: str,
     db: Session,
     conversation_id: int | None = None,
+    *,
+    owner_id: int | None = None,
+    guest_session_id: int | None = None,
 ) -> dict:
     """
     Run the RAG pipeline and optionally persist the exchange to a conversation.
     Returns {"answer": str, "sources": list[str], "conversation_id": int | None}.
     """
-    result = answer_question(question)
+    if owner_id is not None or guest_session_id is not None:
+        result = answer_question(
+            question, owner_id=owner_id, guest_session_id=guest_session_id
+        )
+    else:
+        result = answer_question(question)
 
     if conversation_id is not None:
         try:

@@ -199,3 +199,4 @@ class HealthResponse(BaseModel):
     status: str
     database: str
     chromadb: str
+    qdrant: str | None = None

@@ -5,6 +5,7 @@ __pycache__/
 data/uploads/*
 data/persistent_uploads/
 data/guest_uploads/
+data/qdrant/
 data/chroma/*
 data/app.db
 

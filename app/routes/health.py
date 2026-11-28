@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from database.engine import check_connection, get_db
 from database.schemas import HealthResponse
+from rag.qdrant_store import check_qdrant_health
 from rag.store import collection
 
 logger = logging.getLogger(__name__)
@@ -31,8 +32,11 @@ def health(db: Session = Depends(get_db)):
         logger.error("ChromaDB health check failed: %s", exc)
         chroma_status = "error"
 
+    qdrant_status = check_qdrant_health()
+
     return HealthResponse(
         status="ok" if db_ok else "degraded",
         database="ok" if db_ok else "error",
         chromadb=chroma_status,
+        qdrant=qdrant_status,
     )
