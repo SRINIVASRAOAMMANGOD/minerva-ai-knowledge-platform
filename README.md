@@ -52,7 +52,27 @@ Final Answer + Sources
 
 ## Frontend
 
-* Streamlit
+* React + TypeScript + Vite + Tailwind CSS + TanStack Query (`frontend/`)
+* Streamlit (`app.py`, preserved for backward compatibility)
+
+### Running Both Frontends Locally
+
+1. Start the FastAPI backend:
+   ```bash
+   uvicorn app.main:app --reload --port 8000
+   ```
+2. Start the React frontend:
+   ```bash
+   cd frontend
+   cp .env.example .env
+   npm install
+   npm run dev
+   ```
+   Open `http://localhost:5173`.
+3. (Optional) Start the legacy Streamlit frontend:
+   ```bash
+   streamlit run app.py
+   ```
 
 ## Vector Database
 

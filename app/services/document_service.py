@@ -22,7 +22,7 @@ from app.services.storage_service import (
 )
 from database.models import Document
 from database.repositories import DocumentRepository
-from rag.documents import save_and_load, split_text
+from rag.documents import clean_text, save_and_load, split_text
 from rag.qdrant_store import _doc_name, add_documents, delete_document_chunks
 
 logger = logging.getLogger(__name__)
@@ -78,17 +78,19 @@ def validate_upload_content(filename: str, content: bytes) -> str:
 
 
 def _extract_docs_from_bytes(display_name: str, file_type: str, content: bytes) -> list[dict]:
-    """Extract text chunks from validated file bytes."""
+    """Extract, clean, and chunk text from validated file bytes."""
     if file_type == "pdf":
         reader = PdfReader(io.BytesIO(content))
         docs = []
         for index, page in enumerate(reader.pages, start=1):
-            text = page.extract_text() or ""
-            if text.strip():
+            text = clean_text(page.extract_text() or "")
+            if text:
                 docs.append({"text": text, "source": f"{display_name}, page {index}"})
         return docs
 
-    text = content.decode("utf-8")
+    text = clean_text(content.decode("utf-8"))
+    if not text:
+        return []
     chunks = split_text(text)
     return [
         {"text": chunk, "source": f"{display_name}, chunk {i + 1}"}

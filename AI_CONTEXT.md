@@ -4,7 +4,8 @@ This is a Python-based RAG platform with a modular FastAPI backend, SQLAlchemy/P
 
 ## Important Files
 
-- `app.py`: Streamlit UI (compatible with `/upload`, `/ask`, `/health`).
+- `app.py`: Legacy Streamlit UI (preserved operational; compatible with `/upload`, `/ask`, `/health`).
+- `frontend/`: Production-oriented React + TypeScript + Vite + Tailwind + TanStack Query frontend.
 - `app/main.py`: Modular FastAPI application factory (Phase 2 entry point: `uvicorn app.main:app`).
 - `app/routes/`: API route handlers (`health.py`, `auth.py`, `guest.py`, `documents.py`, `chat.py`, `conversations.py`).
 - `app/services/`: Business logic (`auth_service.py`, `guest_service.py`, `cleanup_service.py`, `storage_service.py`, `document_service.py`, `chat_service.py`).

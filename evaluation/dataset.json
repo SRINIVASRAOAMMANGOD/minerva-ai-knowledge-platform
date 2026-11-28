@@ -1,0 +1,76 @@
+{
+  "documents": [
+    {
+      "id": "auth_guide",
+      "source": "auth_guide.md",
+      "text": "# Authentication & JWT Setup\n\nUse POST /auth/register to create an account with Argon2 password hashing.\nAccess tokens expire after ACCESS_TOKEN_EXPIRE_MINUTES (default 15).\nRefresh tokens rotate on POST /auth/refresh and revoke all user tokens if reuse is detected."
+    },
+    {
+      "id": "auth_guide_dup",
+      "source": "auth_guide_copy.md",
+      "text": "# Authentication & JWT Setup\n\nUse POST /auth/register to create an account with Argon2 password hashing.\nAccess tokens expire after ACCESS_TOKEN_EXPIRE_MINUTES (default 15).\nRefresh tokens rotate on POST /auth/refresh and revoke all user tokens if reuse is detected."
+    },
+    {
+      "id": "qdrant_ops",
+      "source": "qdrant_ops.md",
+      "text": "# Qdrant Vector Store Operations\n\nSet QDRANT_URL and QDRANT_API_KEY for remote clusters, or leave QDRANT_URL empty for local data/qdrant storage.\nRun python -m scripts.migrate_chroma_to_qdrant to migrate legacy ChromaDB vectors idempotently."
+    },
+    {
+      "id": "guest_policy",
+      "source": "guest_policy.md",
+      "text": "# Guest Session Lifecycle\n\nAnonymous users start a session via POST /guest/session, receiving an HttpOnly cookie.\nExpired guest sessions and temporary files in data/guest_uploads are cleaned up every GUEST_CLEANUP_INTERVAL_MINUTES."
+    },
+    {
+      "id": "storage_guide",
+      "source": "storage_guide.md",
+      "text": "# Persistent Document Storage\n\nConfigure STORAGE_BACKEND=s3 with S3_BUCKET and S3_ENDPOINT_URL for production object storage.\nFiles are validated for %PDF- headers or UTF-8 encoding and stored under opaque UUID keys."
+    },
+    {
+      "id": "troubleshooting",
+      "source": "troubleshooting.md",
+      "text": "# Troubleshooting Runbook\n\nIf /health reports database=error, verify DATABASE_URL and run alembic upgrade head.\nIf Qdrant returns a dimension mismatch error, confirm EMBEDDING_DIMENSION matches the collection vector size."
+    }
+  ],
+  "queries": [
+    {
+      "question": "Which endpoint rotates refresh tokens and detects reuse?",
+      "relevant_sources": ["auth_guide.md", "auth_guide_copy.md"],
+      "answerable": true
+    },
+    {
+      "question": "How do I migrate legacy ChromaDB vectors to Qdrant?",
+      "relevant_sources": ["qdrant_ops.md"],
+      "answerable": true
+    },
+    {
+      "question": "Where are expired guest upload files cleaned up from?",
+      "relevant_sources": ["guest_policy.md"],
+      "answerable": true
+    },
+    {
+      "question": "How is S3 object storage configured for persistent documents?",
+      "relevant_sources": ["storage_guide.md"],
+      "answerable": true
+    },
+    {
+      "question": "What should I check if /health reports a dimension mismatch?",
+      "relevant_sources": ["troubleshooting.md"],
+      "answerable": true
+    },
+    {
+      "question": "How are passwords hashed during registration?",
+      "relevant_sources": ["auth_guide.md", "auth_guide_copy.md"],
+      "answerable": true
+    },
+    {
+      "question": "What is the Kubernetes Helm chart release version?",
+      "relevant_sources": [],
+      "answerable": false
+    },
+    {
+      "question": "How do I configure GraphQL subscriptions in this app?",
+      "relevant_sources": [],
+      "answerable": false
+    }
+  ]
+}

@@ -1,0 +1,274 @@
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { AuthProvider } from '../contexts/AuthContext';
+import { AppRoutes } from '../App';
+import { authApi } from '../api/auth';
+import { chatApi } from '../api/chat';
+import { documentsApi } from '../api/documents';
+
+vi.mock('../api/auth', () => ({
+  authApi: {
+    getMe: vi.fn(),
+    getGuestSession: vi.fn(),
+    login: vi.fn(),
+    register: vi.fn(),
+    startGuestSession: vi.fn(),
+    logout: vi.fn(),
+    endGuestSession: vi.fn(),
+    updateMe: vi.fn(),
+  },
+}));
+
+vi.mock('../api/chat', () => ({
+  chatApi: {
+    listConversations: vi.fn(),
+    createConversation: vi.fn(),
+    renameConversation: vi.fn(),
+    deleteConversation: vi.fn(),
+    getHistory: vi.fn(),
+    ask: vi.fn(),
+    listConversationDocuments: vi.fn(),
+    attachDocument: vi.fn(),
+    detachDocument: vi.fn(),
+  },
+}));
+
+vi.mock('../api/documents', () => ({
+  documentsApi: {
+    listLibrary: vi.fn(),
+    upload: vi.fn(),
+    getMetadata: vi.fn(),
+    download: vi.fn(),
+    retry: vi.fn(),
+    delete: vi.fn(),
+  },
+}));
+
+// jsdom doesn't implement scrollIntoView
+Element.prototype.scrollIntoView = vi.fn();
+
+function renderApp(initialPath = '/') {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter initialEntries={[initialPath]}>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+describe('Phase 9 React Frontend', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(authApi.getMe).mockRejectedValue(new Error('401'));
+    vi.mocked(authApi.getGuestSession).mockRejectedValue(new Error('401'));
+    vi.mocked(chatApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(documentsApi.listLibrary).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+  });
+
+  it('redirects unauthenticated users to login page', async () => {
+    renderApp('/chat');
+    expect(await screen.findByText('Sign in to DevDocs RAG')).toBeInTheDocument();
+  });
+
+  it('handles login flow and displays error on invalid credentials', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.login).mockRejectedValueOnce(new Error('Invalid email or password.'));
+
+    renderApp('/login');
+    await screen.findByText('Sign in to DevDocs RAG');
+
+    await user.type(screen.getByLabelText('Email'), 'alice@example.com');
+    await user.type(screen.getByLabelText('Password'), 'WrongPass123!');
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid email or password.');
+
+    vi.mocked(authApi.login).mockResolvedValueOnce({
+      access_token: 'tok',
+      refresh_token: 'ref',
+      token_type: 'bearer',
+      user: {
+        id: 1,
+        email: 'alice@example.com',
+        full_name: 'Alice',
+        is_active: true,
+        is_guest: false,
+        created_at: new Date().toISOString(),
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Sign In' }));
+    expect(await screen.findByText('Ask anything about your documents')).toBeInTheDocument();
+  });
+
+  it('handles registration flow', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.register).mockResolvedValueOnce({
+      access_token: 'tok',
+      refresh_token: 'ref',
+      token_type: 'bearer',
+      user: {
+        id: 2,
+        email: 'bob@example.com',
+        full_name: 'Bob',
+        is_active: true,
+        is_guest: false,
+        created_at: new Date().toISOString(),
+      },
+    });
+
+    renderApp('/register');
+    await screen.findByText('Create your account');
+
+    await user.type(screen.getByLabelText('Full Name (optional)'), 'Bob');
+    await user.type(screen.getByLabelText('Email'), 'bob@example.com');
+    await user.type(screen.getByLabelText('Password (min 8 characters)'), 'StrongPass123!');
+    await user.click(screen.getByRole('button', { name: 'Create Account' }));
+
+    expect(await screen.findByText('Ask anything about your documents')).toBeInTheDocument();
+  });
+
+  it('initializes guest session and allows sending a message with source citations', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({
+      id: 10,
+      is_active: true,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.createConversation).mockResolvedValueOnce({
+      id: 55,
+      owner_id: null,
+      guest_session_id: 10,
+      title: 'What is Qdrant?',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.ask).mockResolvedValueOnce({
+      answer: 'Qdrant is a vector database.',
+      sources: ['qdrant_ops.md'],
+      conversation_id: 55,
+    });
+    vi.mocked(chatApi.getHistory).mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          conversation_id: 55,
+          role: 'user',
+          content: 'What is Qdrant?',
+          sources: [],
+          created_at: new Date().toISOString(),
+        },
+        {
+          id: 2,
+          conversation_id: 55,
+          role: 'assistant',
+          content: 'Qdrant is a vector database.',
+          sources: ['qdrant_ops.md'],
+          created_at: new Date().toISOString(),
+        },
+      ],
+      total: 2,
+      limit: 100,
+      offset: 0,
+    });
+
+    renderApp('/login');
+    await user.click(await screen.findByRole('button', { name: 'Continue as Guest' }));
+
+    const input = await screen.findByLabelText('Message input');
+    await user.type(input, 'What is Qdrant?');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+
+    expect(await screen.findByText('Qdrant is a vector database.')).toBeInTheDocument();
+    expect(screen.getByText('qdrant_ops.md')).toBeInTheDocument();
+  });
+
+  it('renders document library, supports upload validation, retry, and deletion', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(documentsApi.listLibrary).mockResolvedValue({
+      items: [
+        {
+          id: 9,
+          owner_id: 1,
+          guest_session_id: null,
+          filename: 'failed_guide.pdf',
+          file_type: 'pdf',
+          file_size: 2048,
+          content_type: 'application/pdf',
+          chroma_doc_name: 'user_1::abc',
+          chunk_count: 0,
+          status: 'failed',
+          error_message: 'Embedding timeout',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(documentsApi.retry).mockResolvedValueOnce({
+      filename: 'failed_guide.pdf',
+      chunks: 4,
+      message: 'indexed',
+      document_id: 9,
+      status: 'processed',
+    });
+    vi.mocked(documentsApi.delete).mockResolvedValueOnce(undefined);
+
+    renderApp('/documents');
+    expect(await screen.findByText('failed_guide.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Embedding timeout')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Retry failed_guide.pdf' }));
+    await waitFor(() => expect(documentsApi.retry).toHaveBeenCalledWith(9));
+
+    await user.click(screen.getByRole('button', { name: 'Delete failed_guide.pdf' }));
+    await waitFor(() => expect(documentsApi.delete).toHaveBeenCalledWith(9));
+  });
+
+  it('supports responsive mobile navigation drawer toggle', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+
+    renderApp('/chat');
+    const openBtn = await screen.findByRole('button', { name: 'Open navigation' });
+    await user.click(openBtn);
+    expect(screen.getByRole('button', { name: 'Close navigation' })).toBeInTheDocument();
+  });
+});

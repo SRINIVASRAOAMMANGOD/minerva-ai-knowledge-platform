@@ -9,6 +9,7 @@ import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 
 from app.routes import auth, chat, conversations, documents, guest, health
 from app.services.cleanup_service import cleanup_expired_guest_sessions
@@ -55,6 +56,19 @@ def create_app() -> FastAPI:
 
     # Create tables if they don't exist (dev convenience; production uses Alembic)
     Base.metadata.create_all(bind=engine)
+
+    cors_origins = [
+        o.strip()
+        for o in os.getenv("CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",")
+        if o.strip()
+    ]
+    application.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     application.include_router(health.router)
     application.include_router(auth.router)

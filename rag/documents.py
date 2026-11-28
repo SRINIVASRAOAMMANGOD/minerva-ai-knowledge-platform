@@ -1,10 +1,39 @@
+"""
+rag/documents.py
+Document extraction, text normalization/cleaning, and structure-aware chunking.
+"""
+import re
+import unicodedata
 from pathlib import Path
 
 from fastapi import UploadFile
-from pypdf import PdfReader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
+from pypdf import PdfReader
 
-from rag.config import UPLOAD_DIR
+from rag.config import CHUNK_OVERLAP, CHUNK_SIZE, UPLOAD_DIR
+
+
+def clean_text(text: str) -> str:
+    """
+    Normalize extracted text while preserving meaningful document structure
+    (Markdown headings, paragraphs, lists).
+    """
+    if not text:
+        return ""
+    # Normalize Unicode compatibility characters (ligatures, full-width, etc.)
+    cleaned = unicodedata.normalize("NFKC", text)
+    # Remove non-printable control characters except newline and tab
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", cleaned)
+    # Normalize line endings
+    cleaned = cleaned.replace("\r\n", "\n").replace("\r", "\n")
+    # Rejoin hyphenated line breaks commonly produced by PDF extractors
+    cleaned = re.sub(r"([A-Za-z])-\n([a-z])", r"\1\2", cleaned)
+    # Trim trailing spaces on each line and collapse excess horizontal spaces
+    lines = [re.sub(r"[ \t]+", " ", line).rstrip() for line in cleaned.split("\n")]
+    cleaned = "\n".join(lines)
+    # Collapse 3+ consecutive newlines into 2
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    return cleaned.strip()
 
 
 async def save_and_load(
@@ -35,8 +64,9 @@ def _load_pdf(path: Path) -> list[dict]:
     docs = []
 
     for index, page in enumerate(reader.pages, start=1):
-        text = page.extract_text() or ""
-        if text.strip():
+        raw_text = page.extract_text() or ""
+        text = clean_text(raw_text)
+        if text:
             docs.append(
                 {
                     "text": text,
@@ -48,7 +78,10 @@ def _load_pdf(path: Path) -> list[dict]:
 
 
 def _load_text(path: Path) -> list[dict]:
-    text = path.read_text(encoding="utf-8")
+    raw_text = path.read_text(encoding="utf-8")
+    text = clean_text(raw_text)
+    if not text:
+        return []
     chunks = split_text(text)
     return [
         {"text": chunk, "source": f"{path.name}, chunk {i + 1}"}
@@ -56,8 +89,19 @@ def _load_text(path: Path) -> list[dict]:
     ]
 
 
-def split_text(text: str, size: int = 900, overlap: int = 150) -> list[str]:
-    return RecursiveCharacterTextSplitter(
-        chunk_size=size,
-        chunk_overlap=overlap,
+def split_text(
+    text: str,
+    size: int | None = None,
+    overlap: int | None = None,
+) -> list[str]:
+    """Split text into non-empty, structure-aware chunks."""
+    if not text or not text.strip():
+        return []
+    chunk_size = size if size is not None else CHUNK_SIZE
+    chunk_overlap = overlap if overlap is not None else CHUNK_OVERLAP
+    chunks = RecursiveCharacterTextSplitter(
+        chunk_size=chunk_size,
+        chunk_overlap=chunk_overlap,
+        separators=["\n## ", "\n### ", "\n\n", "\n", ". ", " ", ""],
     ).split_text(text)
+    return [c.strip() for c in chunks if c and c.strip()]

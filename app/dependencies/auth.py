@@ -66,16 +66,18 @@ def _resolve_user_from_token(token: str, db: Session) -> User:
 
 def get_current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    access_cookie: str | None = Cookie(default=None, alias="access_token"),
     db: Session = Depends(get_db),
 ) -> User:
-    """Require a valid, non-revoked JWT access token."""
-    if not credentials or not credentials.credentials:
+    """Require a valid, non-revoked JWT access token (Bearer header or HttpOnly cookie)."""
+    token = credentials.credentials if (credentials and credentials.credentials) else access_cookie
+    if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication credentials were not provided.",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    return _resolve_user_from_token(credentials.credentials, db)
+    return _resolve_user_from_token(token, db)
 
 
 def get_current_active_user(
@@ -141,15 +143,17 @@ def get_optional_guest_session(
 
 def get_actor(
     credentials: HTTPAuthorizationCredentials | None = Depends(_bearer_scheme),
+    access_cookie: str | None = Cookie(default=None, alias="access_token"),
     guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE_NAME),
     db: Session = Depends(get_db),
 ) -> tuple[User | None, GuestSession | None]:
     """
-    Resolve either an authenticated User (via Bearer JWT) or a GuestSession (via HttpOnly cookie).
-    JWT takes precedence so registered users and guest sessions never mix.
+    Resolve either an authenticated User (via Bearer JWT or access_token cookie)
+    or a GuestSession (via HttpOnly cookie). JWT takes precedence.
     """
-    if credentials and credentials.credentials:
-        user = _resolve_user_from_token(credentials.credentials, db)
+    jwt_token = credentials.credentials if (credentials and credentials.credentials) else access_cookie
+    if jwt_token:
+        user = _resolve_user_from_token(jwt_token, db)
         if not user.is_active:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
