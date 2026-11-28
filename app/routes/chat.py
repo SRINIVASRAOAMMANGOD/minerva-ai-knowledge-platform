@@ -6,11 +6,14 @@ Preserves /ask compatibility with the existing Streamlit frontend.
 import logging
 
 import requests as req
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.dependencies.auth import get_actor
 from app.services.chat_service import ask
 from database.engine import get_db
+from database.models import GuestSession, User
+from database.repositories import ConversationRepository
 from database.schemas import AnswerResponse, QuestionRequest
 
 logger = logging.getLogger(__name__)
@@ -21,8 +24,26 @@ router = APIRouter(tags=["chat"])
 def ask_question(
     request: QuestionRequest,
     db: Session = Depends(get_db),
+    actor: tuple[User | None, GuestSession | None] = Depends(get_actor),
 ):
     """Answer a question using the RAG pipeline. Optionally persists to a conversation."""
+    user, guest = actor
+    if request.conversation_id is not None:
+        conv = ConversationRepository(db).get_by_id(request.conversation_id)
+        if conv:
+            if conv.owner_id is not None:
+                if not user or conv.owner_id != user.id:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Access denied for this conversation.",
+                    )
+            elif conv.guest_session_id is not None:
+                if not guest or conv.guest_session_id != guest.id:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Access denied for this conversation.",
+                    )
+
     try:
         result = ask(request.question, db, request.conversation_id)
         return AnswerResponse(answer=result["answer"], sources=result["sources"])

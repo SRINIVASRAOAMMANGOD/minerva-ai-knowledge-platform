@@ -3,6 +3,8 @@ __pycache__/
 .env
 
 data/uploads/*
+data/persistent_uploads/
+data/guest_uploads/
 data/chroma/*
 data/app.db
 

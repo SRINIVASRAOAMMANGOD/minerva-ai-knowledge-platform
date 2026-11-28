@@ -34,20 +34,29 @@ def _delete_document(doc_name: str) -> None:
     ids_to_delete = [
         id_
         for id_, meta in zip(existing["ids"], existing["metadatas"])
-        if _doc_name(meta.get("source", "")) == doc_name
+        if meta.get("doc_name") == doc_name or _doc_name(meta.get("source", "")) == doc_name
     ]
     if ids_to_delete:
         collection.delete(ids=ids_to_delete)
         logger.info("Deleted %d existing chunk(s) for '%s'", len(ids_to_delete), doc_name)
 
 
-def add_documents(docs: list[dict]) -> int:
+def delete_document_chunks(doc_name: str) -> None:
+    """Public helper to delete all chunks belonging to a doc_name."""
+    _delete_document(doc_name)
+
+
+def add_documents(docs: list[dict], doc_name_override: str | None = None) -> int:
     """Index documents. Re-uploading the same document replaces only its chunks."""
     if not docs:
         logger.warning("add_documents called with empty docs list.")
         return 0
 
-    doc_names = {_doc_name(doc["source"]) for doc in docs}
+    doc_names = (
+        {doc_name_override}
+        if doc_name_override
+        else {_doc_name(doc["source"]) for doc in docs}
+    )
     for name in doc_names:
         _delete_document(name)
 
@@ -57,7 +66,7 @@ def add_documents(docs: list[dict]) -> int:
     chunk_index = 0
 
     for doc in docs:
-        doc_name = _doc_name(doc["source"])
+        doc_name = doc_name_override or _doc_name(doc["source"])
         for chunk in split_text(doc["text"]):
             chunks.append(chunk)
             metadatas.append({"source": doc["source"], "doc_name": doc_name})

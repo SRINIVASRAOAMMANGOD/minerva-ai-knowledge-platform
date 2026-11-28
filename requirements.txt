@@ -10,3 +10,6 @@ sqlalchemy>=2.0
 alembic
 psycopg2-binary
 pydantic[email]
+argon2-cffi
+PyJWT
+boto3

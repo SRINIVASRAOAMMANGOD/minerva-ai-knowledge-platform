@@ -6,11 +6,11 @@ Keeps validation separate from ORM models.
 from datetime import datetime
 from typing import Literal
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
 # ---------------------------------------------------------------------------
-# Users
+# Users & Authentication
 # ---------------------------------------------------------------------------
 class UserCreate(BaseModel):
     email: EmailStr
@@ -20,8 +20,94 @@ class UserCreate(BaseModel):
 class UserRead(BaseModel):
     id: int
     email: str
+    full_name: str | None = None
     is_active: bool
     is_guest: bool
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+def _validate_password_strength(v: str) -> str:
+    if not v or not v.strip():
+        raise ValueError("Password cannot be blank.")
+    if len(v) < 8:
+        raise ValueError("Password must be at least 8 characters long.")
+    if len(v) > 128:
+        raise ValueError("Password must be at most 128 characters long.")
+    return v
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=8, max_length=128)
+    full_name: str | None = Field(default=None, max_length=255)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, v: str) -> str:
+        return _validate_password_strength(v)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: EmailStr) -> str:
+        return str(v).strip().lower()
+
+
+class RefreshRequest(BaseModel):
+    refresh_token: str = Field(..., min_length=1)
+
+
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = None
+
+
+class UserUpdate(BaseModel):
+    full_name: str | None = Field(default=None, max_length=255)
+    email: EmailStr | None = None
+    password: str | None = Field(default=None, min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, v: EmailStr | None) -> str | None:
+        return str(v).strip().lower() if v is not None else None
+
+    @field_validator("password")
+    @classmethod
+    def check_password(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return _validate_password_strength(v)
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    user: UserRead
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+# ---------------------------------------------------------------------------
+# Guest Sessions
+# ---------------------------------------------------------------------------
+class GuestSessionRead(BaseModel):
+    id: int
+    is_active: bool
+    expires_at: datetime
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -33,11 +119,15 @@ class UserRead(BaseModel):
 class DocumentRead(BaseModel):
     id: int
     owner_id: int | None
+    guest_session_id: int | None = None
     filename: str
     file_type: str
+    file_size: int = 0
+    content_type: str | None = None
     chroma_doc_name: str
     chunk_count: int
     status: str
+    error_message: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -49,6 +139,7 @@ class UploadResponse(BaseModel):
     chunks: int
     message: str
     document_id: int | None = None
+    status: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -62,6 +153,7 @@ class ConversationCreate(BaseModel):
 class ConversationRead(BaseModel):
     id: int
     owner_id: int | None
+    guest_session_id: int | None = None
     title: str
     created_at: datetime
     updated_at: datetime

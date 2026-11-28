@@ -1,73 +1,281 @@
 """
 app/services/document_service.py
-Business logic for document upload, indexing, and tracking in PostgreSQL + ChromaDB.
+Business logic for document validation, persistent/guest storage,
+indexing lifecycle, download, retry, and deletion.
 """
+import io
 import logging
+import os
+import re
+import uuid
 from pathlib import Path
 
 from fastapi import UploadFile
+from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
+from app.services.guest_service import get_guest_upload_dir
+from app.services.storage_service import (
+    StorageError,
+    generate_storage_key,
+    get_storage_backend,
+)
+from database.models import Document
 from database.repositories import DocumentRepository
-from rag.documents import save_and_load
-from rag.store import _doc_name, add_documents
+from rag.documents import save_and_load, split_text
+from rag.store import _doc_name, add_documents, delete_document_chunks
 
 logger = logging.getLogger(__name__)
+MAX_UPLOAD_SIZE_BYTES: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "10")) * 1024 * 1024
+ALLOWED_EXTENSIONS = {"pdf", "txt", "md"}
+
+_DISPLAY_MIME = {
+    "pdf": "application/pdf",
+    "txt": "text/plain; charset=utf-8",
+    "md": "text/markdown; charset=utf-8",
+}
+
+
+def sanitize_filename(raw_name: str | None) -> str:
+    """Return a safe display filename with path components and control characters removed."""
+    base = Path(raw_name or "document").name
+    cleaned = re.sub(r"[\x00-\x1f\x7f]", "", base).strip()
+    return cleaned or "document"
+
+
+def validate_upload_content(filename: str, content: bytes) -> str:
+    """
+    Validate extension, size, and actual file content (ignoring client MIME type).
+    Returns normalized extension ('pdf', 'txt', or 'md').
+    """
+    suffix = Path(filename).suffix.lower().lstrip(".")
+    if suffix not in ALLOWED_EXTENSIONS:
+        raise ValueError(f"Unsupported file type: .{suffix}")
+
+    if not content:
+        raise ValueError("Uploaded file is empty.")
+
+    if len(content) > MAX_UPLOAD_SIZE_BYTES:
+        raise ValueError("Uploaded file exceeds maximum allowed size.")
+
+    if suffix == "pdf":
+        if not content.lstrip().startswith(b"%PDF-"):
+            raise ValueError("Malformed PDF file: invalid PDF header.")
+        try:
+            reader = PdfReader(io.BytesIO(content))
+            _ = len(reader.pages)
+        except Exception as exc:
+            raise ValueError("Malformed PDF file: unable to parse PDF structure.") from exc
+    else:
+        if b"\x00" in content:
+            raise ValueError("Malformed text file: binary content is not allowed.")
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise ValueError("Malformed text file: must be valid UTF-8.") from exc
+
+    return suffix
+
+
+def _extract_docs_from_bytes(display_name: str, file_type: str, content: bytes) -> list[dict]:
+    """Extract text chunks from validated file bytes."""
+    if file_type == "pdf":
+        reader = PdfReader(io.BytesIO(content))
+        docs = []
+        for index, page in enumerate(reader.pages, start=1):
+            text = page.extract_text() or ""
+            if text.strip():
+                docs.append({"text": text, "source": f"{display_name}, page {index}"})
+        return docs
+
+    text = content.decode("utf-8")
+    chunks = split_text(text)
+    return [
+        {"text": chunk, "source": f"{display_name}, chunk {i + 1}"}
+        for i, chunk in enumerate(chunks)
+    ]
+
+
+def _sanitize_processing_error(exc: Exception) -> str:
+    """Return a safe, concise error message without stack traces or secrets."""
+    if isinstance(exc, ValueError):
+        return str(exc)[:512]
+    if isinstance(exc, StorageError):
+        return "Storage operation failed."
+    return "Document processing failed."
 
 
 async def ingest_document(
     file: UploadFile,
     db: Session,
     owner_id: int | None = None,
+    guest_session_id: int | None = None,
 ) -> dict:
     """
     Full upload pipeline:
-    1. Save file to disk and extract text chunks.
-    2. Embed and index chunks into ChromaDB.
-    3. Record document metadata in PostgreSQL.
-
-    Returns a dict with filename, chunks, message, document_id.
+    - Registered users (`owner_id` set): persistent StorageBackend (local/S3) + lifecycle states.
+    - Guest sessions (`guest_session_id` set): temporary guest dir + ChromaDB namespacing.
+    - Anonymous legacy (`owner_id` & `guest_session_id` None): Phase 1/2 compatible flow.
     """
+    display_name = sanitize_filename(file.filename)
     repo = DocumentRepository(db)
 
-    # Determine file type from extension
-    suffix = Path(file.filename).suffix.lower().lstrip(".")
-    if suffix not in {"pdf", "txt", "md"}:
+    if owner_id is not None:
+        return await _ingest_registered_user_document(file, display_name, owner_id, repo)
+
+    # Guest or legacy anonymous flow
+    suffix = Path(display_name).suffix.lower().lstrip(".")
+    if suffix not in ALLOWED_EXTENSIONS:
         raise ValueError(f"Unsupported file type: .{suffix}")
 
-    # Load and chunk the document (raises ValueError / Exception on error)
-    docs = await save_and_load(file)
-
+    target_dir = get_guest_upload_dir(guest_session_id) if guest_session_id is not None else None
+    docs = await save_and_load(file, target_dir=target_dir, max_size_bytes=MAX_UPLOAD_SIZE_BYTES)
     if not docs:
         raise ValueError("Document produced no content after parsing.")
 
-    # Derive the ChromaDB doc name from the first doc's source
-    chroma_doc_name = _doc_name(docs[0]["source"])
-    storage_path = str(Path("data") / "uploads" / file.filename)
+    base_name = _doc_name(docs[0]["source"])
+    chroma_doc_name = (
+        f"guest_{guest_session_id}::{base_name}" if guest_session_id is not None else base_name
+    )
+    storage_dir = target_dir if target_dir is not None else Path("data") / "uploads"
+    storage_path = str(storage_dir / display_name)
 
-    # Create a pending DB record
     doc_record = repo.create(
-        filename=file.filename,
+        filename=display_name,
         file_type=suffix,
         storage_path=storage_path,
         chroma_doc_name=chroma_doc_name,
-        owner_id=owner_id,
+        owner_id=None,
+        guest_session_id=guest_session_id,
+        status="pending",
     )
 
-    # Index into ChromaDB
     try:
-        chunk_count = add_documents(docs)
+        doc_override = chroma_doc_name if guest_session_id is not None else None
+        chunk_count = add_documents(docs, doc_name_override=doc_override)
         repo.mark_indexed(doc_record.id, chunk_count)
-        logger.info(
-            "Document '%s' indexed: %d chunks (db_id=%d)",
-            file.filename, chunk_count, doc_record.id,
-        )
         return {
-            "filename": file.filename,
+            "filename": display_name,
             "chunks": chunk_count,
             "message": "indexed",
             "document_id": doc_record.id,
+            "status": "indexed",
         }
-    except Exception:
-        repo.mark_failed(doc_record.id)
+    except Exception as exc:
+        repo.mark_failed(doc_record.id, _sanitize_processing_error(exc))
         raise
+
+
+async def _ingest_registered_user_document(
+    file: UploadFile,
+    display_name: str,
+    owner_id: int,
+    repo: DocumentRepository,
+) -> dict:
+    """Persistent upload, validation, storage, and indexing for registered users."""
+    content = await file.read()
+    file_type = validate_upload_content(display_name, content)
+
+    docs = _extract_docs_from_bytes(display_name, file_type, content)
+    if not docs:
+        raise ValueError("Document produced no content after parsing.")
+
+    storage = get_storage_backend()
+    storage_key = generate_storage_key(owner_id, file_type)
+    detected_mime = _DISPLAY_MIME[file_type]
+
+    # Persist bytes first; if this fails, no DB record is created
+    storage.save(storage_key, content, content_type=detected_mime)
+
+    # Unique ChromaDB doc_name per registered document prevents duplicate-filename collisions
+    chroma_doc_name = f"user_{owner_id}::{uuid.uuid4().hex}"
+
+    try:
+        doc_record = repo.create(
+            filename=display_name,
+            file_type=file_type,
+            storage_path=storage_key,
+            storage_backend=storage.name,
+            storage_key=storage_key,
+            file_size=len(content),
+            content_type=detected_mime,
+            chroma_doc_name=chroma_doc_name,
+            owner_id=owner_id,
+            status="uploaded",
+        )
+    except Exception:
+        # Roll back stored file to prevent orphaned storage objects
+        try:
+            storage.delete(storage_key)
+        except Exception:
+            logger.exception("Failed to roll back storage key=%s after DB error", storage_key)
+        raise
+
+    try:
+        repo.mark_processing(doc_record.id)
+        chunk_count = add_documents(docs, doc_name_override=chroma_doc_name)
+        repo.mark_processed(doc_record.id, chunk_count)
+        logger.info(
+            "Processed user document id=%d owner=%d chunks=%d",
+            doc_record.id, owner_id, chunk_count,
+        )
+        return {
+            "filename": display_name,
+            "chunks": chunk_count,
+            "message": "indexed",
+            "document_id": doc_record.id,
+            "status": "processed",
+        }
+    except Exception as exc:
+        repo.mark_failed(doc_record.id, _sanitize_processing_error(exc))
+        raise
+
+
+def retry_document_processing(doc: Document, db: Session) -> dict:
+    """Safely retry indexing for a registered user's failed or uploaded document."""
+    if not doc.storage_key:
+        raise ValueError("Document does not have persistent storage metadata.")
+
+    storage = get_storage_backend()
+    content = storage.read(doc.storage_key)
+    docs = _extract_docs_from_bytes(doc.filename, doc.file_type, content)
+    if not docs:
+        raise ValueError("Document produced no content after parsing.")
+
+    repo = DocumentRepository(db)
+    try:
+        repo.mark_processing(doc.id)
+        chunk_count = add_documents(docs, doc_name_override=doc.chroma_doc_name)
+        repo.mark_processed(doc.id, chunk_count)
+        return {
+            "filename": doc.filename,
+            "chunks": chunk_count,
+            "message": "processed",
+            "document_id": doc.id,
+            "status": "processed",
+        }
+    except Exception as exc:
+        repo.mark_failed(doc.id, _sanitize_processing_error(exc))
+        raise
+
+
+def read_document_bytes(doc: Document) -> bytes:
+    """Read raw file bytes for download."""
+    if doc.storage_key:
+        return get_storage_backend().read(doc.storage_key)
+    path = Path(doc.storage_path)
+    if not path.is_file():
+        raise StorageError("Stored file not found.")
+    return path.read_bytes()
+
+
+def delete_document_and_vectors(doc: Document, db: Session) -> None:
+    """Remove a document's ChromaDB chunks, stored file, and DB record."""
+    delete_document_chunks(doc.chroma_doc_name)
+    if doc.storage_key:
+        get_storage_backend().delete(doc.storage_key)
+    else:
+        file_path = Path(doc.storage_path)
+        if file_path.exists() and file_path.is_file():
+            file_path.unlink(missing_ok=True)
+    DocumentRepository(db).delete(doc.id)

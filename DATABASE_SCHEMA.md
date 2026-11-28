@@ -37,12 +37,18 @@ Defined in `database/models.py` and managed via Alembic (`alembic/versions/5f0ab
 |---|---|---|---|
 | `id` | `Integer` | `PK, autoincrement` | Document ID |
 | `owner_id` | `Integer` | `FK -> users.id (ON DELETE SET NULL), NULLABLE, INDEX` | Owner user ID |
-| `filename` | `String(512)` | `NOT NULL` | Original uploaded filename |
+| `guest_session_id` | `Integer` | `FK -> guest_sessions.id (ON DELETE CASCADE), NULLABLE, INDEX` | Guest session ID |
+| `filename` | `String(512)` | `NOT NULL` | Display filename (never used as storage key) |
 | `file_type` | `Enum('pdf','txt','md')` | `NOT NULL` | File extension type |
-| `storage_path` | `String(1024)` | `NOT NULL` | Path inside `data/uploads/` |
+| `storage_path` | `String(1024)` | `NOT NULL` | Legacy/guest path or opaque storage key |
+| `storage_backend` | `String(32)` | `NOT NULL, default='local'` | `local` or `s3` |
+| `storage_key` | `String(1024)` | `NULLABLE, INDEX` | Opaque persistent storage key (`users/<id>/<uuid>.<ext>`) |
+| `file_size` | `Integer` | `NOT NULL, default=0` | File size in bytes |
+| `content_type` | `String(255)` | `NULLABLE` | Validated MIME type |
 | `chroma_doc_name` | `String(512)` | `NOT NULL` | Cross-reference key matching ChromaDB `doc_name` |
 | `chunk_count` | `Integer` | `NOT NULL, default=0` | Number of indexed chunks |
-| `status` | `Enum('pending','indexed','failed')` | `NOT NULL, default='pending'` | Ingestion status |
+| `status` | `Enum('pending','uploaded','processing','processed','indexed','failed')` | `NOT NULL, default='pending'` | Ingestion lifecycle state |
+| `error_message` | `String(512)` | `NULLABLE` | Sanitized processing error message |
 | `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow` | Creation timestamp |
 | `updated_at` | `DateTime(tz)` | `NOT NULL, onupdate=utcnow` | Last update timestamp |
 

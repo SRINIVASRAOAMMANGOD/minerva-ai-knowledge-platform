@@ -306,12 +306,22 @@ def client(engine):
     Tables are created on the test engine BEFORE the app starts, so all
     routes see them through the overridden session.
     """
+    from app.dependencies.auth import (
+        get_actor,
+        get_current_active_user,
+        get_optional_current_user,
+    )
     from app.main import app
 
     # Ensure tables exist on the test engine
     Base.metadata.create_all(bind=engine)
 
     Session = sessionmaker(bind=engine, autocommit=False, autoflush=False)
+
+    # Create a default Phase 2 test user for protected route tests
+    seed_session = Session()
+    test_user = UserRepository(seed_session).create("phase2test@example.com")
+    seed_session.close()
 
     def override_get_db():
         session = Session()
@@ -320,7 +330,16 @@ def client(engine):
         finally:
             session.close()
 
+    def override_current_user():
+        return test_user
+
+    def override_actor():
+        return test_user, None
+
     app.dependency_overrides[get_db] = override_get_db
+    app.dependency_overrides[get_current_active_user] = override_current_user
+    app.dependency_overrides[get_optional_current_user] = override_current_user
+    app.dependency_overrides[get_actor] = override_actor
     with TestClient(app, raise_server_exceptions=False) as c:
         yield c
     app.dependency_overrides.clear()
