@@ -30,19 +30,23 @@ def ask_question(
     user, guest = actor
     if request.conversation_id is not None:
         conv = ConversationRepository(db).get_by_id(request.conversation_id)
-        if conv:
-            if conv.owner_id is not None:
-                if not user or conv.owner_id != user.id:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Access denied for this conversation.",
-                    )
-            elif conv.guest_session_id is not None:
-                if not guest or conv.guest_session_id != guest.id:
-                    raise HTTPException(
-                        status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Access denied for this conversation.",
-                    )
+        if conv is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Conversation not found.",
+            )
+        if conv.owner_id is not None:
+            if not user or conv.owner_id != user.id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied for this conversation.",
+                )
+        elif conv.guest_session_id is not None:
+            if not guest or conv.guest_session_id != guest.id:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Access denied for this conversation.",
+                )
 
     try:
         result = ask(
@@ -51,8 +55,13 @@ def ask_question(
             request.conversation_id,
             owner_id=user.id if user else None,
             guest_session_id=guest.id if guest else None,
+            request_id=request.request_id,
         )
-        return AnswerResponse(answer=result["answer"], sources=result["sources"])
+        return AnswerResponse(
+            answer=result["answer"],
+            sources=result["sources"],
+            conversation_id=result.get("conversation_id"),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except req.HTTPError as exc:

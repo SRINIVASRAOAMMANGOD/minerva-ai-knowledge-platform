@@ -71,6 +71,16 @@ Defined in `database/models.py` and managed via Alembic (`alembic/versions/5f0ab
 | `conversation_id` | `Integer` | `FK -> conversations.id (ON DELETE CASCADE), NOT NULL, INDEX` | Parent conversation ID |
 | `role` | `Enum('user','assistant')` | `NOT NULL` | Turn author |
 | `content` | `Text` | `NOT NULL` | Message text |
+| `sources_json` | `Text` | `NULLABLE` | JSON-serialized list of cited sources |
+| `request_id` | `String(128)` | `NULLABLE, INDEX` | Idempotency key for safe retries |
+| `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow` | Creation timestamp |
+
+### 5. `conversation_documents`
+| Column | Type | Constraints / Default | Description |
+|---|---|---|---|
+| `id` | `Integer` | `PK, autoincrement` | Association ID |
+| `conversation_id` | `Integer` | `FK -> conversations.id (ON DELETE CASCADE), NOT NULL, INDEX` | Conversation ID |
+| `document_id` | `Integer` | `FK -> documents.id (ON DELETE CASCADE), NOT NULL, INDEX` | Document ID |
 | `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow` | Creation timestamp |
 
 ### Entity Relationships

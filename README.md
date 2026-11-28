@@ -10,11 +10,12 @@ The project was built to learn and understand the complete RAG pipeline through 
 
 * Upload PDF, TXT, and Markdown files
 * Automatic text extraction
-* Recursive document chunking
+* Recursive document chunking (with text cleaning & structure-aware separators)
 * Embedding generation via Embedding API
-* ChromaDB vector storage
-* Semantic search retrieval
-* LLM-powered question answering via OpenRouter
+* Qdrant vector storage with tenant ownership filtering
+* Semantic search retrieval + hybrid lexical/vector reranking & deduplication
+* Bounded context construction & grounded LLM question answering via OpenRouter
+* Conversation-aware RAG, paginated message/document history, and conversation-document associations
 * Source citations
 * Duplicate document prevention
 * Retrieval debugging

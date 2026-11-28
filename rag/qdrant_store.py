@@ -12,6 +12,7 @@ from qdrant_client.models import (
     FieldCondition,
     Filter,
     IsNullCondition,
+    MatchAny,
     MatchValue,
     PayloadField,
     PointStruct,
@@ -64,38 +65,38 @@ def build_ownership_filter(
     *,
     owner_id: int | None = None,
     guest_session_id: int | None = None,
+    document_ids: list[int] | None = None,
 ) -> Filter:
     """
     Build a strict Qdrant payload filter enforcing tenant isolation at query time:
     - Registered user: owner_id == user_id AND guest_session_id IS NULL
     - Guest session:   guest_session_id == sid AND owner_id IS NULL
     - Legacy/anon:     owner_id IS NULL AND guest_session_id IS NULL
+    Optionally narrows to `document_ids` without ever bypassing ownership.
     """
     if owner_id is not None and guest_session_id is not None:
         raise ValueError("Cannot filter by both owner_id and guest_session_id.")
 
     if owner_id is not None:
-        return Filter(
-            must=[
-                FieldCondition(key="owner_id", match=MatchValue(value=owner_id)),
-                IsNullCondition(is_null=PayloadField(key="guest_session_id")),
-            ]
-        )
-
-    if guest_session_id is not None:
-        return Filter(
-            must=[
-                FieldCondition(key="guest_session_id", match=MatchValue(value=guest_session_id)),
-                IsNullCondition(is_null=PayloadField(key="owner_id")),
-            ]
-        )
-
-    return Filter(
-        must=[
+        must: list = [
+            FieldCondition(key="owner_id", match=MatchValue(value=owner_id)),
+            IsNullCondition(is_null=PayloadField(key="guest_session_id")),
+        ]
+    elif guest_session_id is not None:
+        must = [
+            FieldCondition(key="guest_session_id", match=MatchValue(value=guest_session_id)),
+            IsNullCondition(is_null=PayloadField(key="owner_id")),
+        ]
+    else:
+        must = [
             IsNullCondition(is_null=PayloadField(key="owner_id")),
             IsNullCondition(is_null=PayloadField(key="guest_session_id")),
         ]
-    )
+
+    if document_ids:
+        must.append(FieldCondition(key="document_id", match=MatchAny(any=document_ids)))
+
+    return Filter(must=must)
 
 
 class QdrantVectorStore:
@@ -280,6 +281,7 @@ class QdrantVectorStore:
         *,
         owner_id: int | None = None,
         guest_session_id: int | None = None,
+        document_ids: list[int] | None = None,
     ) -> list[dict]:
         """Semantic search in Qdrant with mandatory ownership filtering."""
         self.ensure_collection()
@@ -289,7 +291,11 @@ class QdrantVectorStore:
         query_vecs = embed([question])
         self.validate_embeddings(query_vecs)
 
-        flt = build_ownership_filter(owner_id=owner_id, guest_session_id=guest_session_id)
+        flt = build_ownership_filter(
+            owner_id=owner_id,
+            guest_session_id=guest_session_id,
+            document_ids=document_ids,
+        )
         try:
             response = self.client.query_points(
                 collection_name=self.collection_name,
@@ -376,12 +382,14 @@ def search(
     *,
     owner_id: int | None = None,
     guest_session_id: int | None = None,
+    document_ids: list[int] | None = None,
 ) -> list[dict]:
     return get_qdrant_store().search(
         question,
         limit=limit,
         owner_id=owner_id,
         guest_session_id=guest_session_id,
+        document_ids=document_ids,
     )
 
 

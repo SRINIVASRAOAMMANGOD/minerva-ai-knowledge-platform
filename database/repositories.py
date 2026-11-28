@@ -3,6 +3,7 @@ database/repositories.py
 Thin CRUD layer over SQLAlchemy models.
 No business logic — that belongs in services.py.
 """
+import json
 import logging
 from datetime import datetime, timezone
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from database.models import (
     Conversation,
+    ConversationDocument,
     Document,
     GuestSession,
     Message,
@@ -156,6 +158,33 @@ class DocumentRepository:
             .all()
         )
 
+    def list_filtered(
+        self,
+        *,
+        owner_id: int | None = None,
+        guest_session_id: int | None = None,
+        search: str | None = None,
+        status: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[list[Document], int]:
+        q = self._db.query(Document)
+        if owner_id is not None:
+            q = q.filter(Document.owner_id == owner_id, Document.guest_session_id.is_(None))
+        elif guest_session_id is not None:
+            q = q.filter(Document.guest_session_id == guest_session_id, Document.owner_id.is_(None))
+        else:
+            return [], 0
+
+        if search:
+            q = q.filter(Document.filename.ilike(f"%{search.strip()}%"))
+        if status:
+            q = q.filter(Document.status == status)
+
+        total = q.count()
+        items = q.order_by(Document.created_at.desc()).offset(offset).limit(limit).all()
+        return items, total
+
     def delete(self, doc_id: int) -> bool:
         doc = self.get_by_id(doc_id)
         if doc:
@@ -231,21 +260,105 @@ class ConversationRepository:
     def get_by_id(self, conv_id: int) -> Conversation | None:
         return self._db.get(Conversation, conv_id)
 
-    def list_by_owner(self, owner_id: int) -> list[Conversation]:
+    def list_by_owner(self, owner_id: int, *, limit: int = 50, offset: int = 0) -> list[Conversation]:
         return (
             self._db.query(Conversation)
-            .filter(Conversation.owner_id == owner_id)
-            .order_by(Conversation.updated_at.desc())
+            .filter(Conversation.owner_id == owner_id, Conversation.guest_session_id.is_(None))
+            .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+            .offset(offset)
+            .limit(limit)
             .all()
         )
 
-    def list_by_guest_session(self, guest_session_id: int) -> list[Conversation]:
+    def count_by_owner(self, owner_id: int) -> int:
         return (
             self._db.query(Conversation)
-            .filter(Conversation.guest_session_id == guest_session_id)
-            .order_by(Conversation.updated_at.desc())
+            .filter(Conversation.owner_id == owner_id, Conversation.guest_session_id.is_(None))
+            .count()
+        )
+
+    def list_by_guest_session(
+        self, guest_session_id: int, *, limit: int = 50, offset: int = 0
+    ) -> list[Conversation]:
+        return (
+            self._db.query(Conversation)
+            .filter(Conversation.guest_session_id == guest_session_id, Conversation.owner_id.is_(None))
+            .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+            .offset(offset)
+            .limit(limit)
             .all()
         )
+
+    def count_by_guest_session(self, guest_session_id: int) -> int:
+        return (
+            self._db.query(Conversation)
+            .filter(Conversation.guest_session_id == guest_session_id, Conversation.owner_id.is_(None))
+            .count()
+        )
+
+    def rename(self, conv_id: int, title: str) -> Conversation | None:
+        conv = self.get_by_id(conv_id)
+        if conv:
+            conv.title = title.strip()
+            conv.updated_at = datetime.now(timezone.utc)
+            self._db.commit()
+            self._db.refresh(conv)
+        return conv
+
+    def touch(self, conv_id: int) -> None:
+        conv = self.get_by_id(conv_id)
+        if conv:
+            conv.updated_at = datetime.now(timezone.utc)
+            self._db.commit()
+
+    def attach_document(self, conv_id: int, doc_id: int) -> ConversationDocument:
+        existing = (
+            self._db.query(ConversationDocument)
+            .filter(
+                ConversationDocument.conversation_id == conv_id,
+                ConversationDocument.document_id == doc_id,
+            )
+            .first()
+        )
+        if existing:
+            return existing
+        link = ConversationDocument(conversation_id=conv_id, document_id=doc_id)
+        self._db.add(link)
+        self._db.commit()
+        self._db.refresh(link)
+        return link
+
+    def detach_document(self, conv_id: int, doc_id: int) -> bool:
+        link = (
+            self._db.query(ConversationDocument)
+            .filter(
+                ConversationDocument.conversation_id == conv_id,
+                ConversationDocument.document_id == doc_id,
+            )
+            .first()
+        )
+        if link:
+            self._db.delete(link)
+            self._db.commit()
+            return True
+        return False
+
+    def list_documents(self, conv_id: int) -> list[Document]:
+        return (
+            self._db.query(Document)
+            .join(ConversationDocument, ConversationDocument.document_id == Document.id)
+            .filter(ConversationDocument.conversation_id == conv_id)
+            .order_by(Document.created_at.desc())
+            .all()
+        )
+
+    def list_document_ids(self, conv_id: int) -> list[int]:
+        rows = (
+            self._db.query(ConversationDocument.document_id)
+            .filter(ConversationDocument.conversation_id == conv_id)
+            .all()
+        )
+        return [r[0] for r in rows]
 
     def delete(self, conv_id: int) -> bool:
         conv = self.get_by_id(conv_id)
@@ -263,19 +376,73 @@ class MessageRepository:
     def __init__(self, db: Session) -> None:
         self._db = db
 
-    def create(self, conversation_id: int, role: str, content: str) -> Message:
-        msg = Message(conversation_id=conversation_id, role=role, content=content)
+    def create(
+        self,
+        conversation_id: int,
+        role: str,
+        content: str,
+        *,
+        sources: list[str] | None = None,
+        request_id: str | None = None,
+    ) -> Message:
+        sources_json = json.dumps(sources) if sources else None
+        msg = Message(
+            conversation_id=conversation_id,
+            role=role,
+            content=content,
+            sources_json=sources_json,
+            request_id=request_id,
+        )
         self._db.add(msg)
+        conv = self._db.get(Conversation, conversation_id)
+        if conv:
+            conv.updated_at = datetime.now(timezone.utc)
         self._db.commit()
         self._db.refresh(msg)
         return msg
 
-    def list_by_conversation(self, conversation_id: int) -> list[Message]:
+    def list_by_conversation(
+        self, conversation_id: int, *, limit: int | None = None, offset: int = 0
+    ) -> list[Message]:
+        q = (
+            self._db.query(Message)
+            .filter(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at, Message.id)
+        )
+        if offset:
+            q = q.offset(offset)
+        if limit is not None:
+            q = q.limit(limit)
+        return q.all()
+
+    def count_by_conversation(self, conversation_id: int) -> int:
         return (
             self._db.query(Message)
             .filter(Message.conversation_id == conversation_id)
-            .order_by(Message.created_at)
+            .count()
+        )
+
+    def list_recent_for_context(self, conversation_id: int, limit: int = 6) -> list[Message]:
+        if limit <= 0:
+            return []
+        recent_desc = (
+            self._db.query(Message)
+            .filter(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at.desc(), Message.id.desc())
+            .limit(limit)
             .all()
+        )
+        return list(reversed(recent_desc))
+
+    def get_assistant_by_request_id(self, conversation_id: int, request_id: str) -> Message | None:
+        return (
+            self._db.query(Message)
+            .filter(
+                Message.conversation_id == conversation_id,
+                Message.request_id == request_id,
+                Message.role == "assistant",
+            )
+            .first()
         )
 
 

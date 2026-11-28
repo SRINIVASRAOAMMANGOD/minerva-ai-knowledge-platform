@@ -44,6 +44,24 @@ EMBEDDING_TIMEOUT = 60                              # seconds per request
 EMBEDDING_MAX_RETRIES = 3
 
 # ---------------------------------------------------------------------------
+# RAG Pipeline Tuning (Phase 7)
+# ---------------------------------------------------------------------------
+CHUNK_SIZE = int(os.getenv("CHUNK_SIZE", "900"))
+CHUNK_OVERLAP = int(os.getenv("CHUNK_OVERLAP", "150"))
+RETRIEVAL_TOP_K = int(os.getenv("RETRIEVAL_TOP_K", "10"))
+MAX_CONTEXT_CHARS = int(os.getenv("MAX_CONTEXT_CHARS", "12000"))
+MAX_CONTEXT_CHUNKS = int(os.getenv("MAX_CONTEXT_CHUNKS", "6"))
+RERANKING_ENABLED = os.getenv("RERANKING_ENABLED", "true").strip().lower() == "true"
+RERANK_VECTOR_WEIGHT = float(os.getenv("RERANK_VECTOR_WEIGHT", "0.7"))
+DEDUP_SIMILARITY_THRESHOLD = float(os.getenv("DEDUP_SIMILARITY_THRESHOLD", "0.9"))
+
+# ---------------------------------------------------------------------------
+# Conversation History (Phase 8)
+# ---------------------------------------------------------------------------
+CONVERSATION_HISTORY_TURNS = int(os.getenv("CONVERSATION_HISTORY_TURNS", "6"))
+MAX_HISTORY_CHARS = int(os.getenv("MAX_HISTORY_CHARS", "3000"))
+
+# ---------------------------------------------------------------------------
 # LLM
 # ---------------------------------------------------------------------------
 OPENROUTER_MODEL = "google/gemini-2.5-flash-lite"

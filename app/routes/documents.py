@@ -6,7 +6,7 @@ Preserves /upload compatibility with the existing Streamlit frontend.
 import logging
 
 import requests as req
-from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.dependencies.auth import get_actor, get_current_active_user, require_actor
@@ -20,7 +20,7 @@ from app.services.storage_service import StorageError
 from database.engine import get_db
 from database.models import Document, GuestSession, User
 from database.repositories import DocumentRepository
-from database.schemas import DocumentRead, UploadResponse
+from database.schemas import DocumentRead, PaginatedDocuments, UploadResponse
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["documents"])
@@ -73,15 +73,47 @@ async def upload(
 
 @router.get("/documents", response_model=list[DocumentRead])
 def list_documents(
+    search: str | None = Query(default=None, max_length=255),
+    doc_status: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
     db: Session = Depends(get_db),
     actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
 ):
     """List documents owned by the authenticated user or active guest session."""
     user, guest = actor
     repo = DocumentRepository(db)
-    if user is not None:
-        return repo.list_by_owner(user.id)
-    return repo.list_by_guest_session(guest.id)  # type: ignore[union-attr]
+    items, _ = repo.list_filtered(
+        owner_id=user.id if user else None,
+        guest_session_id=guest.id if guest else None,
+        search=search,
+        status=doc_status,
+        limit=limit,
+        offset=offset,
+    )
+    return items
+
+
+@router.get("/documents/library", response_model=PaginatedDocuments)
+def get_document_library(
+    search: str | None = Query(default=None, max_length=255),
+    doc_status: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=20, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
+):
+    """Paginated document library with filename search and status filtering."""
+    user, guest = actor
+    items, total = DocumentRepository(db).list_filtered(
+        owner_id=user.id if user else None,
+        guest_session_id=guest.id if guest else None,
+        search=search,
+        status=doc_status,
+        limit=limit,
+        offset=offset,
+    )
+    return PaginatedDocuments(items=items, total=total, limit=limit, offset=offset)
 
 
 @router.get("/documents/{doc_id}", response_model=DocumentRead)

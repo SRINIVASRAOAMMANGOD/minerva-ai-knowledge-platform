@@ -146,8 +146,12 @@ class UploadResponse(BaseModel):
 # Conversations
 # ---------------------------------------------------------------------------
 class ConversationCreate(BaseModel):
-    title: str = Field(default="New Conversation", max_length=512)
+    title: str = Field(default="New Conversation", min_length=1, max_length=512)
     owner_id: int | None = None
+
+
+class ConversationUpdate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=512)
 
 
 class ConversationRead(BaseModel):
@@ -161,12 +165,19 @@ class ConversationRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class PaginatedConversations(BaseModel):
+    items: list[ConversationRead]
+    total: int
+    limit: int
+    offset: int
+
+
 # ---------------------------------------------------------------------------
 # Messages
 # ---------------------------------------------------------------------------
 class MessageCreate(BaseModel):
     role: Literal["user", "assistant"]
-    content: str
+    content: str = Field(..., min_length=1)
 
 
 class MessageRead(BaseModel):
@@ -174,9 +185,24 @@ class MessageRead(BaseModel):
     conversation_id: int
     role: str
     content: str
+    sources: list[str] = Field(default_factory=list)
     created_at: datetime
 
     model_config = {"from_attributes": True}
+
+
+class PaginatedMessages(BaseModel):
+    items: list[MessageRead]
+    total: int
+    limit: int
+    offset: int
+
+
+class PaginatedDocuments(BaseModel):
+    items: list[DocumentRead]
+    total: int
+    limit: int
+    offset: int
 
 
 # ---------------------------------------------------------------------------
@@ -185,11 +211,13 @@ class MessageRead(BaseModel):
 class QuestionRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=4000)
     conversation_id: int | None = None
+    request_id: str | None = Field(default=None, max_length=128)
 
 
 class AnswerResponse(BaseModel):
     answer: str
     sources: list[str]
+    conversation_id: int | None = None
 
 
 # ---------------------------------------------------------------------------

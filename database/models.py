@@ -8,6 +8,7 @@ Tables:
   conversations   — named chat sessions
   messages        — individual turns inside a conversation
 """
+import json
 import uuid
 from datetime import datetime, timezone
 
@@ -119,6 +120,9 @@ class Document(Base):
     guest_session: Mapped["GuestSession | None"] = relationship(
         "GuestSession", back_populates="documents"
     )
+    conversation_links: Mapped[list["ConversationDocument"]] = relationship(
+        "ConversationDocument", back_populates="document", cascade="all, delete-orphan"
+    )
 
     __table_args__ = (
         Index("ix_documents_owner_filename", "owner_id", "filename"),
@@ -157,6 +161,9 @@ class Conversation(Base):
         "Message", back_populates="conversation", cascade="all, delete-orphan",
         order_by="Message.created_at",
     )
+    document_links: Mapped[list["ConversationDocument"]] = relationship(
+        "ConversationDocument", back_populates="conversation", cascade="all, delete-orphan"
+    )
 
     def __repr__(self) -> str:
         return f"<Conversation id={self.id} title={self.title!r}>"
@@ -176,14 +183,55 @@ class Message(Base):
         Enum("user", "assistant", name="message_role_enum"), nullable=False
     )
     content: Mapped[str] = mapped_column(Text, nullable=False)
+    sources_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(128), nullable=True, index=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, nullable=False
     )
 
     conversation: Mapped["Conversation"] = relationship("Conversation", back_populates="messages")
 
+    @property
+    def sources(self) -> list[str]:
+        if not self.sources_json:
+            return []
+        try:
+            data = json.loads(self.sources_json)
+            return data if isinstance(data, list) else []
+        except Exception:
+            return []
+
     def __repr__(self) -> str:
         return f"<Message id={self.id} role={self.role!r}>"
+
+
+# ---------------------------------------------------------------------------
+# Conversation <-> Document Associations
+# ---------------------------------------------------------------------------
+class ConversationDocument(Base):
+    __tablename__ = "conversation_documents"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    conversation_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("conversations.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    document_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+    conversation: Mapped["Conversation"] = relationship(
+        "Conversation", back_populates="document_links"
+    )
+    document: Mapped["Document"] = relationship(
+        "Document", back_populates="conversation_links"
+    )
+
+    __table_args__ = (
+        UniqueConstraint("conversation_id", "document_id", name="uq_conversation_document"),
+    )
 
 
 # ---------------------------------------------------------------------------
