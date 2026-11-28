@@ -4,8 +4,11 @@ __pycache__/
 
 data/uploads/*
 data/chroma/*
+data/app.db
 
 !data/uploads/.gitkeep
 !data/chroma/.gitkeep
 
 *.pyc
+*.egg-info/
+.pytest_cache/

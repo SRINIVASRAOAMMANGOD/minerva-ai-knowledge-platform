@@ -1,55 +1,92 @@
-import uuid
+import hashlib
+import logging
 
 import chromadb
 
-from rag.config import CHROMA_DIR, COLLECTION_NAME
+from rag.config import CHROMA_DIR, CHROMA_DISTANCE_METRIC, COLLECTION_NAME
 from rag.documents import split_text
 from rag.embeddings import embed
 
+logger = logging.getLogger(__name__)
 
 client = chromadb.PersistentClient(path=str(CHROMA_DIR))
-collection = client.get_or_create_collection(COLLECTION_NAME)
-print(collection.count())
+collection = client.get_or_create_collection(
+    COLLECTION_NAME,
+    metadata={"hnsw:space": CHROMA_DISTANCE_METRIC},
+)
+logger.info("ChromaDB collection '%s' ready. Count: %d", COLLECTION_NAME, collection.count())
+
+
+def _doc_name(source: str) -> str:
+    """Extract the base document name from a source string like 'file.pdf, page 3'."""
+    return source.split(",")[0].strip()
+
+
+def _chunk_id(doc_name: str, chunk_index: int) -> str:
+    """Deterministic chunk ID: sha1 of 'docname::index'."""
+    raw = f"{doc_name}::{chunk_index}"
+    return hashlib.sha1(raw.encode()).hexdigest()
+
+
+def _delete_document(doc_name: str) -> None:
+    """Delete all existing chunks for a document by doc_name."""
+    existing = collection.get(include=["metadatas"])
+    ids_to_delete = [
+        id_
+        for id_, meta in zip(existing["ids"], existing["metadatas"])
+        if _doc_name(meta.get("source", "")) == doc_name
+    ]
+    if ids_to_delete:
+        collection.delete(ids=ids_to_delete)
+        logger.info("Deleted %d existing chunk(s) for '%s'", len(ids_to_delete), doc_name)
+
 
 def add_documents(docs: list[dict]) -> int:
-    global collection
-
-    # Clear old documents
-    try:
-        client.delete_collection(COLLECTION_NAME)
-    except Exception:
-        pass
-
-    collection = client.get_or_create_collection(COLLECTION_NAME)
-
-    chunks = []
-    metadatas = []
-
-    for doc in docs:
-        for chunk in split_text(doc["text"]):
-            chunks.append(chunk)
-            metadatas.append({"source": doc["source"]})
-
-    if not chunks:
+    """Index documents. Re-uploading the same document replaces only its chunks."""
+    if not docs:
+        logger.warning("add_documents called with empty docs list.")
         return 0
 
-    collection.add(
-        ids=[str(uuid.uuid4()) for _ in chunks],
-        documents=chunks,
-        embeddings=embed(chunks),
-        metadatas=metadatas,
-    )
+    doc_names = {_doc_name(doc["source"]) for doc in docs}
+    for name in doc_names:
+        _delete_document(name)
 
-    print("Chunks added:", len(chunks))
-    print("Collection count:", collection.count())
+    chunks: list[str] = []
+    metadatas: list[dict] = []
+    ids: list[str] = []
+    chunk_index = 0
 
+    for doc in docs:
+        doc_name = _doc_name(doc["source"])
+        for chunk in split_text(doc["text"]):
+            chunks.append(chunk)
+            metadatas.append({"source": doc["source"], "doc_name": doc_name})
+            ids.append(_chunk_id(doc_name, chunk_index))
+            chunk_index += 1
+
+    if not chunks:
+        logger.warning("No chunks produced for docs: %s", [d["source"] for d in docs])
+        return 0
+
+    embeddings = embed(chunks)
+    collection.add(ids=ids, documents=chunks, embeddings=embeddings, metadatas=metadatas)
+    logger.info("Indexed %d chunk(s). Collection total: %d", len(chunks), collection.count())
     return len(chunks)
 
-    return len(chunks)
+
 def search(question: str, limit: int = 10) -> list[dict]:
+    """Semantic search. Returns empty list if collection is empty."""
+    count = collection.count()
+    if count == 0:
+        logger.debug("Search called on empty collection.")
+        return []
+
+    n = min(limit, count)
+    logger.debug("Searching (n=%d, collection_count=%d)", n, count)
+
     result = collection.query(
         query_embeddings=embed([question]),
-        n_results=limit,
+        n_results=n,
         include=["documents", "metadatas", "distances"],
     )
     documents = result["documents"][0] if result["documents"] else []
@@ -59,3 +96,5 @@ def search(question: str, limit: int = 10) -> list[dict]:
         {"text": text, "source": meta["source"], "distance": dist}
         for text, meta, dist in zip(documents, metadatas, distances)
     ]
+
+

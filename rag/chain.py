@@ -1,23 +1,44 @@
+import logging
 import os
 import time
-import requests
 
-from rag.config import OPENROUTER_MODEL, OPENROUTER_URL
+import requests
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+
+from rag.config import LLM_MAX_RETRIES, LLM_TIMEOUT, OPENROUTER_API_KEY, OPENROUTER_MODEL, OPENROUTER_URL
 from rag.store import search
+
+logger = logging.getLogger(__name__)
+
+
+@retry(
+    retry=retry_if_exception_type((requests.ConnectionError, requests.Timeout)),
+    stop=stop_after_attempt(LLM_MAX_RETRIES),
+    wait=wait_exponential(multiplier=1, min=1, max=8),
+    reraise=True,
+)
+def _call_llm(prompt: str, model: str, api_key: str) -> str:
+    """POST to OpenRouter chat completions. Retried on network errors only."""
+    response = requests.post(
+        OPENROUTER_URL,
+        headers={"Authorization": f"Bearer {api_key}"},
+        json={"model": model, "messages": [{"role": "user", "content": prompt}]},
+        timeout=LLM_TIMEOUT,
+    )
+    response.raise_for_status()
+    return response.json()["choices"][0]["message"]["content"]
 
 
 def answer_question(question: str) -> dict:
-    start = time.time()
+    t0 = time.time()
     matches = search(question)
-    print("Search:", round(time.time() - start, 3), "sec")
-
-    print("\n=== RETRIEVAL DEBUG ===")
+    logger.debug("Search completed in %.3fs, %d match(es)", time.time() - t0, len(matches))
 
     for i, m in enumerate(matches, 1):
-        print(f"\nChunk {i}")
-        print(f"Source: {m['source']}")
-        print(f"Distance: {m['distance']:.4f}")
-        print(f"Preview: {m['text'][:200]}")
+        logger.debug(
+            "Chunk %d | source=%s | distance=%.4f | preview=%.120s",
+            i, m["source"], m["distance"], m["text"],
+        )
 
     if not matches:
         return {"answer": "No indexed documents found.", "sources": []}
@@ -26,9 +47,10 @@ def answer_question(question: str) -> dict:
     relevant_matches = [m for m in matches if m["distance"] <= threshold]
 
     if not relevant_matches:
-        print(f"\nQuestion: {question}")
-        print("=== NO RELEVANT DOCUMENTS FOUND ===")
-        print(f"Top match distance: {matches[0]['distance']:.4f} (Threshold: {threshold})")
+        logger.info(
+            "No matches within threshold %.2f. Best distance: %.4f | question: %s",
+            threshold, matches[0]["distance"], question,
+        )
         return {"answer": "No relevant documents found.", "sources": []}
 
     context = "\n\n".join(
@@ -36,15 +58,13 @@ def answer_question(question: str) -> dict:
         for m in relevant_matches
     )
 
-    api_key = os.getenv("OPENROUTER_API_KEY")
+    api_key = OPENROUTER_API_KEY
     if not api_key:
-        return {
-            "answer": "Set OPENROUTER_API_KEY in your environment first.",
-            "sources": [],
-        }
+        return {"answer": "Set OPENROUTER_API_KEY in your environment first.", "sources": []}
 
-    prompt = f"""
-You are a helpful assistant.
+    model = os.getenv("OPENROUTER_MODEL", OPENROUTER_MODEL)
+
+    prompt = f"""You are a helpful assistant.
 
 Answer the question using the provided context.
 
@@ -60,31 +80,11 @@ Question:
 Answer:
 """
 
-    start = time.time()
+    t1 = time.time()
+    answer = _call_llm(prompt, model, api_key)
+    logger.debug("LLM response in %.3fs", time.time() - t1)
 
-    response = requests.post(
-        OPENROUTER_URL,
-        headers={"Authorization": f"Bearer {api_key}"},
-        json={
-            "model": os.getenv("OPENROUTER_MODEL", OPENROUTER_MODEL),
-            "messages": [{"role": "user", "content": prompt}],
-        },
-        timeout=120,
-    )
-
-    print("LLM:", round(time.time() - start, 3), "sec")
-
-    response.raise_for_status()
-    answer = response.json()["choices"][0]["message"]["content"]
-
-    sources = sorted({match["source"] for match in relevant_matches})
-
-    print(question)
-
-    print("\n=== CONTEXT ===")
-    print(context)
-
-    print("\n=== SOURCES ===")
-    print(sources)
+    sources = sorted({m["source"] for m in relevant_matches})
+    logger.info("Answered question. Sources: %s", sources)
 
     return {"answer": answer, "sources": sources}

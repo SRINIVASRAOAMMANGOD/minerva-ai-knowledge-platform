@@ -1,317 +1,110 @@
 # 🗄️ Database Schema & Data Relationships
 
-> **Developer Onboarding RAG Assistant**  
-> This document describes the data models, storage layers, and entity relationships used throughout the system.
+> **Developer Onboarding RAG Platform (Phase 2)**
+> This document describes the relational PostgreSQL schema, the ChromaDB vector store, and how they work together.
 
 ---
 
 ## 📦 Storage Overview
 
-This project does **not** use a traditional relational database (e.g., PostgreSQL, MySQL).  
-Instead, it uses two storage layers:
+The platform uses three storage layers:
 
 | Layer | Technology | Purpose |
 |---|---|---|
-| **Vector Store** | [ChromaDB](https://www.trychroma.com/) | Stores document chunks + embeddings for semantic search |
-| **File System** | Local disk (`data/uploads/`) | Stores raw uploaded files (PDF, TXT, MD) |
+| **Relational Store** | PostgreSQL (via SQLAlchemy 2.x + Alembic; SQLite fallback for local dev) | Users, document metadata/status, conversations, and chat messages |
+| **Vector Store** | [ChromaDB](https://www.trychroma.com/) (`PersistentClient`) | Document chunks + 384-dim BGE embeddings with cosine distance |
+| **File System** | Local disk (`data/uploads/`) | Raw uploaded files (PDF, TXT, MD) |
 
 ---
 
-## 🗂️ Entity Overview
+## 🗂️ Relational Schema (PostgreSQL / SQLAlchemy)
 
-```
-UploadedFile
-    │
-    │  (1 file → many pages/sections)
-    ▼
-RawDocument
-    │
-    │  (1 document → many chunks via RecursiveCharacterTextSplitter)
-    ▼
-DocumentChunk  ←──────── stored in ──────────► ChromaDB Collection
-    │                                               │
-    │  (embedded via BGE model)                     │
-    ▼                                               │
-Embedding (vector[384])                             │
-    │                                               │
-    └──────────── queried by ─────────────► SearchResult
-                                                    │
-                                                    ▼
-                                             LLM Prompt (OpenRouter)
-                                                    │
-                                                    ▼
-                                              FinalAnswer
-```
+Defined in `database/models.py` and managed via Alembic (`alembic/versions/5f0ab13f18a9_initial_phase2_schema.py`).
 
----
+### 1. `users`
+| Column | Type | Constraints / Default | Description |
+|---|---|---|---|
+| `id` | `Integer` | `PK, autoincrement` | User ID |
+| `email` | `String(255)` | `NOT NULL, UNIQUE, INDEX` | User email (or guest placeholder) |
+| `password_hash` | `String(255)` | `NULLABLE` | Placeholder for Phase 3 authentication |
+| `is_active` | `Boolean` | `NOT NULL, default=True` | Account active flag |
+| `is_guest` | `Boolean` | `NOT NULL, default=False` | Guest session indicator |
+| `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow` | Creation timestamp |
+| `updated_at` | `DateTime(tz)` | `NOT NULL, onupdate=utcnow` | Last update timestamp |
 
-## 📄 Entities & Schemas
+### 2. `documents`
+| Column | Type | Constraints / Default | Description |
+|---|---|---|---|
+| `id` | `Integer` | `PK, autoincrement` | Document ID |
+| `owner_id` | `Integer` | `FK -> users.id (ON DELETE SET NULL), NULLABLE, INDEX` | Owner user ID |
+| `filename` | `String(512)` | `NOT NULL` | Original uploaded filename |
+| `file_type` | `Enum('pdf','txt','md')` | `NOT NULL` | File extension type |
+| `storage_path` | `String(1024)` | `NOT NULL` | Path inside `data/uploads/` |
+| `chroma_doc_name` | `String(512)` | `NOT NULL` | Cross-reference key matching ChromaDB `doc_name` |
+| `chunk_count` | `Integer` | `NOT NULL, default=0` | Number of indexed chunks |
+| `status` | `Enum('pending','indexed','failed')` | `NOT NULL, default='pending'` | Ingestion status |
+| `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow` | Creation timestamp |
+| `updated_at` | `DateTime(tz)` | `NOT NULL, onupdate=utcnow` | Last update timestamp |
 
-### 1. `UploadedFile`
-> Represents a file uploaded by the user via the Streamlit UI / `/upload` API endpoint.
+**Indexes:** `ix_documents_owner_filename (owner_id, filename)`.
 
-| Field | Type | Description |
-|---|---|---|
-| `filename` | `string` | Original filename (e.g., `guide.pdf`) |
-| `file_type` | `enum` | `pdf`, `txt`, or `md` |
-| `content_bytes` | `bytes` | Raw binary content of the file |
-| `saved_path` | `path` | Location on disk: `data/uploads/<filename>` |
+### 3. `conversations`
+| Column | Type | Constraints / Default | Description |
+|---|---|---|---|
+| `id` | `Integer` | `PK, autoincrement` | Conversation ID |
+| `owner_id` | `Integer` | `FK -> users.id (ON DELETE SET NULL), NULLABLE, INDEX` | Owner user ID |
+| `title` | `String(512)` | `NOT NULL, default='New Conversation'` | Conversation title |
+| `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow` | Creation timestamp |
+| `updated_at` | `DateTime(tz)` | `NOT NULL, onupdate=utcnow` | Last update timestamp |
 
-**Constraints:**
-- Allowed types: `.pdf`, `.txt`, `.md` only — others raise `ValueError`.
-- Saved to `UPLOAD_DIR = data/uploads/` (auto-created if missing).
+### 4. `messages`
+| Column | Type | Constraints / Default | Description |
+|---|---|---|---|
+| `id` | `Integer` | `PK, autoincrement` | Message ID |
+| `conversation_id` | `Integer` | `FK -> conversations.id (ON DELETE CASCADE), NOT NULL, INDEX` | Parent conversation ID |
+| `role` | `Enum('user','assistant')` | `NOT NULL` | Turn author |
+| `content` | `Text` | `NOT NULL` | Message text |
+| `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow` | Creation timestamp |
 
----
-
-### 2. `RawDocument`
-> A logical unit of text extracted from an `UploadedFile`.  
-> PDFs produce **one `RawDocument` per page**; TXT/MD produce **one `RawDocument` per file**.
-
-| Field | Type | Description |
-|---|---|---|
-| `text` | `string` | Extracted plain text content |
-| `source` | `string` | Human-readable citation string (see below) |
-
-**`source` formats:**
-
-| File Type | `source` Value Example |
-|---|---|
-| PDF | `"guide.pdf, page 3"` |
-| TXT | `"readme.txt"` |
-| Markdown | `"onboarding.md"` |
-
----
-
-### 3. `DocumentChunk`
-> A fixed-size segment of a `RawDocument`, created by `RecursiveCharacterTextSplitter`.  
-> This is the **primary unit stored in ChromaDB**.
-
-| Field | Type | Description |
-|---|---|---|
-| `id` | `uuid4 string` | Unique identifier, auto-generated |
-| `text` | `string` | Chunk content (max 900 chars by default) |
-| `source` | `string` | Inherited from parent `RawDocument` |
-| `embedding` | `float[]` | 384-dimensional vector from BGE model |
-
-**Chunking parameters** (from `rag/documents.py`):
-
-| Parameter | Default | Description |
-|---|---|---|
-| `chunk_size` | `900` | Max characters per chunk |
-| `chunk_overlap` | `150` | Overlapping characters between adjacent chunks |
-
----
-
-### 4. `ChromaDB Collection` — `developer_docs`
-> The ChromaDB collection that persists all `DocumentChunk` records.
-
-**Collection config** (from `rag/config.py`):
-
-| Config | Value |
-|---|---|
-| `COLLECTION_NAME` | `"developer_docs"` |
-| `CHROMA_DIR` | `data/chroma/` |
-| Client type | `PersistentClient` (disk-backed) |
-
-**ChromaDB document record:**
-
-| ChromaDB Field | Maps To | Type |
-|---|---|---|
-| `id` | `DocumentChunk.id` | `string (uuid4)` |
-| `documents` | `DocumentChunk.text` | `string` |
-| `embeddings` | `DocumentChunk.embedding` | `float[384]` |
-| `metadatas.source` | `DocumentChunk.source` | `string` |
-
-> **Note:** On every new `/upload`, the **entire collection is wiped** and re-indexed from scratch. Only the latest upload is queryable.
-
----
-
-### 5. `SearchResult`
-> Returned by a similarity query against the `developer_docs` collection.
-
-| Field | Type | Description |
-|---|---|---|
-| `text` | `string` | Chunk text content |
-| `source` | `string` | Citation string of the originating file |
-| `distance` | `float` | L2 distance from query embedding (lower = more similar) |
-
-**Filtering logic** (from `rag/chain.py`):
-
-```python
-threshold = float(os.getenv("SCORE_THRESHOLD", "1.0"))
-relevant_matches = [m for m in matches if m["distance"] <= threshold]
-```
-
----
-
-### 6. `Question` (API Request)
-> Pydantic model for the `/ask` endpoint request body.
-
-| Field | Type | Description |
-|---|---|---|
-| `question` | `string` | The natural language question from the user |
-
----
-
-### 7. `FinalAnswer` (API Response)
-> The response returned from `/ask`, combining LLM output and source citations.
-
-| Field | Type | Description |
-|---|---|---|
-| `answer` | `string` | LLM-generated answer text |
-| `sources` | `string[]` | Deduplicated, sorted list of source citation strings |
-
----
-
-## 🔗 Entity Relationships
+### Entity Relationships
 
 ```mermaid
 erDiagram
-    UploadedFile {
-        string filename
-        string file_type
-        bytes  content_bytes
-        string saved_path
-    }
-
-    RawDocument {
-        string text
-        string source
-    }
-
-    DocumentChunk {
-        string id PK
-        string text
-        string source FK
-        float  embedding
-    }
-
-    ChromaCollection {
-        string collection_name
-        string chroma_dir
-    }
-
-    SearchResult {
-        string text
-        string source
-        float  distance
-    }
-
-    Question {
-        string question
-    }
-
-    FinalAnswer {
-        string answer
-        string sources
-    }
-
-    UploadedFile        ||--o{ RawDocument      : "extracts 1-to-N pages"
-    RawDocument         ||--o{ DocumentChunk    : "splits into 1-to-N chunks"
-    DocumentChunk       }o--|| ChromaCollection : "stored in"
-    Question            ||--o{ SearchResult     : "retrieves via similarity search"
-    ChromaCollection    ||--o{ SearchResult     : "source of"
-    SearchResult        }o--|| FinalAnswer      : "used to compose"
+    users ||--o{ documents : "owns (SET NULL)"
+    users ||--o{ conversations : "owns (SET NULL)"
+    conversations ||--o{ messages : "contains (CASCADE)"
 ```
 
 ---
 
-## 🌐 API Endpoints & Data Flow
+## 🔍 Vector Store (ChromaDB)
 
-| Endpoint | Method | Input Entity | Output Entity |
-|---|---|---|---|
-| `/upload` | `POST` | `UploadedFile` | `{ filename, chunks, message }` |
-| `/ask` | `POST` | `Question` | `FinalAnswer` |
-| `/health` | `GET` | — | `{ status: "ok" }` |
-| `/` | `GET` | — | `{ message: "..." }` |
+Collection `developer_docs` persisted at `data/chroma/` using `hnsw:space = "cosine"`.
 
----
+| ChromaDB Field | Type | Description |
+|---|---|---|
+| `id` | `string (sha1 hex)` | Deterministic chunk ID derived from `doc_name` and chunk index |
+| `documents` | `string` | Chunk text (900 chars max, 150 overlap) |
+| `embeddings` | `float[384]` | Vector from `BAAI/bge-small-en-v1.5` |
+| `metadatas.source` | `string` | Citation string (e.g. `guide.pdf, page 3` or `readme.txt`) |
+| `metadatas.doc_name` | `string` | Document identifier matching `documents.chroma_doc_name` |
 
-## 🔄 Full Data Flow (Upload → Answer)
-
-```
-[User] uploads file via Streamlit
-        │
-        ▼
-[app.py] POST /upload
-        │
-        ▼
-[api.py] save_and_load(file)
-        │
-        ├─ PDF  → _load_pdf() → RawDocument[] (one per page)
-        └─ TXT/MD → RawDocument[] (one per file)
-        │
-        ▼
-[store.py] add_documents(docs)
-        │
-        ├─ Deletes existing ChromaDB collection
-        ├─ Re-creates collection "developer_docs"
-        ├─ split_text() → DocumentChunk[] (900 chars, 150 overlap)
-        ├─ embed(chunks) → float[384][] via BGE model
-        └─ collection.add(ids, documents, embeddings, metadatas)
-
-[User] asks question via Streamlit
-        │
-        ▼
-[app.py] POST /ask
-        │
-        ▼
-[api.py] answer_question(question)
-        │
-        ▼
-[store.py] search(question, limit=10)
-        │
-        ├─ embed([question]) → float[384]
-        └─ collection.query() → SearchResult[] with distances
-        │
-        ▼
-[chain.py] Filter by SCORE_THRESHOLD
-        │
-        ├─ Build context string from relevant_matches
-        └─ POST to OpenRouter (Gemini / other LLM)
-        │
-        ▼
-[chain.py] Return FinalAnswer { answer, sources }
-```
+Multiple documents coexist in `developer_docs`; re-uploading a document replaces only its own chunks without affecting other documents.
 
 ---
 
-## ⚙️ Configuration Reference
+## 🌐 API Endpoints (Phase 2)
 
-All settings live in `rag/config.py` and `.env`:
-
-| Variable | Source | Default | Description |
-|---|---|---|---|
-| `DATA_DIR` | `config.py` | `data/` | Root data directory |
-| `UPLOAD_DIR` | `config.py` | `data/uploads/` | Uploaded files directory |
-| `CHROMA_DIR` | `config.py` | `data/chroma/` | ChromaDB persistence path |
-| `COLLECTION_NAME` | `config.py` | `developer_docs` | ChromaDB collection name |
-| `EMBEDDING_MODEL` | `config.py` | `BAAI/bge-small-en-v1.5` | HuggingFace embedding model |
-| `OPENROUTER_MODEL` | `config.py` | `google/gemini-2.5-flash-lite` | LLM model via OpenRouter |
-| `OPENROUTER_URL` | `config.py` | `https://openrouter.ai/api/v1/...` | OpenRouter API endpoint |
-| `OPENROUTER_API_KEY` | `.env` | _(required)_ | API key for OpenRouter |
-| `SCORE_THRESHOLD` | `.env` | `1.0` | Max L2 distance for relevant chunks |
-| `API_URL` | `.env` | `http://localhost:8000` | FastAPI base URL for Streamlit |
-
----
-
-## 📁 File System Layout
-
-```
-developer-onboarding-rag/
-├── data/
-│   ├── uploads/          ← Raw uploaded files (UploadedFile → saved_path)
-│   └── chroma/           ← ChromaDB persistent vector store (DocumentChunk)
-├── rag/
-│   ├── config.py         ← Paths, model names, env vars
-│   ├── documents.py      ← File loading + text chunking (RawDocument, DocumentChunk)
-│   ├── embeddings.py     ← BGE embedding model (Embedding)
-│   ├── store.py          ← ChromaDB CRUD + similarity search (SearchResult)
-│   └── chain.py          ← RAG pipeline + LLM call (FinalAnswer)
-├── api.py                ← FastAPI endpoints (Question, FinalAnswer)
-└── app.py                ← Streamlit UI
-```
-
----
-
-> **Tip:** To extend this system with multi-user support or persistent history, consider adding a relational DB (e.g., SQLite or PostgreSQL) to track `User`, `Session`, and `QueryHistory` entities alongside the ChromaDB vector store.
+| Endpoint | Method | Description |
+|---|---|---|
+| `/` | `GET` | Basic liveness message |
+| `/health` | `GET` | Database + ChromaDB health status |
+| `/upload` | `POST` | Upload, chunk, embed, and track a document |
+| `/documents` | `GET` | List tracked documents |
+| `/documents/{doc_id}` | `GET` | Get a single document record |
+| `/ask` | `POST` | Run RAG query (optionally persists to `conversation_id`) |
+| `/conversations` | `POST` | Create a conversation |
+| `/conversations/{conv_id}` | `GET` | Get conversation details |
+| `/conversations/{conv_id}` | `DELETE` | Delete conversation and cascade messages |
+| `/conversations/{conv_id}/messages` | `GET` | List messages in a conversation |
+| `/conversations/{conv_id}/messages` | `POST` | Append a message to a conversation |

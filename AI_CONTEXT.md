@@ -1,19 +1,21 @@
 # AI Context
 
-This is a Python-only RAG onboarding assistant.
+This is a Python-based RAG platform with a modular FastAPI backend, SQLAlchemy/PostgreSQL relational metadata store, ChromaDB vector store, and Streamlit UI.
 
 ## Important Files
 
-- `app.py`: Streamlit UI.
-- `api.py`: FastAPI endpoints.
-- `rag/documents.py`: file loading and chunking.
-- `rag/embeddings.py`: BGE embeddings.
-- `rag/store.py`: ChromaDB storage and search.
-- `rag/chain.py`: Gemini answer generation.
+- `app.py`: Streamlit UI (compatible with `/upload`, `/ask`, `/health`).
+- `app/main.py`: Modular FastAPI application factory (Phase 2 entry point: `uvicorn app.main:app`).
+- `app/routes/`: API route handlers (`health.py`, `documents.py`, `chat.py`, `conversations.py`).
+- `app/services/`: Business logic (`document_service.py`, `chat_service.py`).
+- `database/`: SQLAlchemy 2.x engine (`engine.py`), ORM models (`models.py`), Pydantic schemas (`schemas.py`), and CRUD repositories (`repositories.py`).
+- `alembic/`: Database migration scripts (`alembic/versions/`).
+- `rag/`: Core RAG pipeline (`config.py`, `documents.py`, `embeddings.py`, `store.py`, `chain.py`).
+- `api.py`: Legacy Phase 1 FastAPI entry point (preserved for backward compatibility).
 
 ## Rules
 
-- Keep code minimal and beginner-friendly.
-- Do not add Java, React, JWT, PostgreSQL, Docker, Ollama, or placeholder CRUD.
-- Prefer clear functions over deep architecture.
-- Keep docs synced with the simple Python app.
+- Keep code modular, clear, and maintainable without unnecessary abstraction.
+- Preserve backward compatibility for `/upload`, `/ask`, `/health`, and the Streamlit frontend.
+- Do not delete or recreate existing ChromaDB collections or production data.
+- Keep docs synced with the application.
