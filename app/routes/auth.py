@@ -9,6 +9,7 @@ from fastapi import APIRouter, Cookie, Depends, HTTPException, Response, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import rate_limit_auth
 from app.core.security import ACCESS_TOKEN_EXPIRE_MINUTES, REFRESH_TOKEN_EXPIRE_DAYS
 from app.dependencies.auth import get_current_active_user
 from app.services.guest_service import GUEST_COOKIE_NAME
@@ -62,7 +63,12 @@ def _clear_auth_cookies(response: Response) -> None:
     response.delete_cookie(key="refresh_token")
 
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_auth)],
+)
 def register(payload: RegisterRequest, response: Response, db: Session = Depends(get_db)):
     """Register a new user account and return access + refresh tokens."""
     tokens = register_user(payload, db)
@@ -71,7 +77,7 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
     return tokens
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit_auth)])
 def login(payload: LoginRequest, response: Response, db: Session = Depends(get_db)):
     """Authenticate with email and password."""
     tokens = login_user(payload.email, payload.password, db)
@@ -80,7 +86,7 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     return tokens
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh", response_model=TokenResponse, dependencies=[Depends(rate_limit_auth)])
 def refresh(
     response: Response,
     payload: RefreshRequest | None = None,

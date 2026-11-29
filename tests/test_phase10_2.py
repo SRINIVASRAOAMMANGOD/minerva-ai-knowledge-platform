@@ -328,3 +328,40 @@ class TestUsageTrackingAndRelease:
 
         # Guest B must not read Guest A's upload stage
         assert guest_b.get("/upload/status/up-stage-123").status_code == 403
+
+
+class TestSecurityProtections:
+    def test_auth_and_upload_rate_limiting_and_csrf_origin_validation(self, make_client, monkeypatch):
+        from app.core.rate_limit import reset_rate_limiter
+
+        reset_rate_limiter()
+        monkeypatch.setenv("ENFORCE_RATE_LIMIT_IN_TESTS", "1")
+        monkeypatch.setenv("AUTH_RATE_LIMIT_PER_MIN", "2")
+        monkeypatch.setenv("UPLOAD_RATE_LIMIT_PER_MIN", "2")
+
+        client = make_client()
+
+        # 1. CSRF Origin rejection on state-changing request from untrusted Origin
+        bad_origin = client.post(
+            "/guest/session",
+            headers={"Origin": "https://evil-attacker.example"},
+        )
+        assert bad_origin.status_code == 403
+        assert "csrf" in bad_origin.json()["detail"].lower()
+
+        # 2. Trusted Origin (default CORS http://localhost:5173) succeeds
+        assert client.post("/guest/session", headers={"Origin": "http://localhost:5173"}).status_code == 201
+        assert client.post("/guest/session", headers={"Origin": "http://localhost:5173"}).status_code == 201
+
+        # 3. 3rd auth/guest request within 1 minute hits 429 rate limit
+        r3 = client.post("/guest/session", headers={"Origin": "http://localhost:5173"})
+        assert r3.status_code == 429
+
+        # 4. Upload rate limit hits 429 on 3rd upload
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            assert client.post("/upload", files={"file": ("u1.txt", b"one", "text/plain")}).status_code == 200
+            assert client.post("/upload", files={"file": ("u2.txt", b"two", "text/plain")}).status_code == 200
+            u3 = client.post("/upload", files={"file": ("u3.txt", b"three", "text/plain")})
+            assert u3.status_code == 429
+
+        reset_rate_limiter()

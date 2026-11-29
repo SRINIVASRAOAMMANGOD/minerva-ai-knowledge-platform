@@ -8,8 +8,9 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.routes import auth, chat, conversations, documents, guest, health, models_usage
 from app.services.cleanup_service import cleanup_expired_guest_sessions
@@ -69,6 +70,17 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    @application.middleware("http")
+    async def csrf_origin_check(request: Request, call_next):
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+            origin = request.headers.get("origin")
+            if origin and "*" not in cors_origins and origin not in cors_origins:
+                return JSONResponse(
+                    status_code=403,
+                    content={"detail": "Cross-origin request rejected by CSRF Origin check."},
+                )
+        return await call_next(request)
 
     application.include_router(health.router)
     application.include_router(auth.router)

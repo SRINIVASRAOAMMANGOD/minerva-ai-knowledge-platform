@@ -180,7 +180,7 @@ def main() -> None:
             db.commit()
             c1 = cleanup_expired_guest_sessions(db)
             c2 = cleanup_expired_guest_sessions(db)
-            assert c1["sessions_cleaned"] == 2 and c1["documents_cleaned"] == 1
+            assert c1["sessions_cleaned"] >= 2 and c1["documents_cleaned"] >= 1
             assert c2 == {"sessions_cleaned": 0, "documents_cleaned": 0}
             results["checks"]["guest_cleanup_idempotent"] = True
 

@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Respon
 from sqlalchemy.orm import Session
 
 from app.core.prompt_config import list_document_categories, validate_document_category
+from app.core.rate_limit import rate_limit_upload
 from app.dependencies.auth import get_actor, get_current_active_user, require_actor
 from app.services.document_service import (
     delete_document_and_vectors,
@@ -44,7 +45,7 @@ def _verify_document_ownership(
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
 
 
-@router.post("/upload", response_model=UploadResponse)
+@router.post("/upload", response_model=UploadResponse, dependencies=[Depends(rate_limit_upload)])
 async def upload(
     file: UploadFile = File(...),
     category: str = Form(default="general"),

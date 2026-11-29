@@ -7,6 +7,7 @@ import os
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
+from app.core.rate_limit import rate_limit_auth
 from app.dependencies.auth import get_current_guest_session
 from app.services.cleanup_service import cleanup_guest_session_data
 from app.services.guest_service import (
@@ -22,7 +23,12 @@ from database.schemas import GuestSessionRead, MessageResponse
 router = APIRouter(prefix="/guest", tags=["guest"])
 
 
-@router.post("/session", response_model=GuestSessionRead, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/session",
+    response_model=GuestSessionRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_auth)],
+)
 def start_guest_session(response: Response, db: Session = Depends(get_db)):
     """
     Create a new anonymous guest session and set a secure HttpOnly cookie.
