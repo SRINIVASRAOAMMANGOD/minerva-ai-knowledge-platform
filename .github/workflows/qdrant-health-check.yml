@@ -2,11 +2,11 @@ name: Qdrant Cloud Health Check
 
 on:
   schedule:
-    # Run daily at 06:00 UTC.
+    # Run approximately every 6 days at 06:00 UTC (days 1, 7, 13, 19, 25, 31).
     # Note: Per Qdrant Cloud's Free Tier policy, clusters suspend after 1 week of inactivity
-    # (and are deleted after 4 weeks). Read-only API requests (REST/gRPC) count as activity
-    # and reset the inactivity timer, though this workflow primarily monitors health & schema.
-    - cron: "0 6 * * *"
+    # (and are deleted after 4 weeks). Whether read-only GET requests reset the inactivity
+    # timer is not yet verified with Qdrant Support; this workflow monitors health & schema.
+    - cron: "0 6 */6 * *"
   workflow_dispatch:
 
 jobs:

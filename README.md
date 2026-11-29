@@ -134,7 +134,7 @@ python -m evaluation.p10_live_verify
 
 - **Frontend (Vercel):** Configured with `frontend/vercel.json` SPA rewrites; set `VITE_API_BASE_URL` to your backend URL.
 - **Backend (Render / Docker):** Run `uvicorn app.main:app --host 0.0.0.0 --port $PORT`; set `CORS_ORIGINS`, `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAMESITE=none`, `GUEST_COOKIE_SECURE=true`, and `GUEST_COOKIE_SAMESITE=none` for cross-origin HTTPS cookies.
-- **Monitoring:** `.github/workflows/qdrant-health-check.yml` (**Qdrant Cloud Health Check**) in this repository runs daily at `06:00 UTC` (plus manual `workflow_dispatch`) using `QDRANT_URL` and `QDRANT_API_KEY` secrets to verify cluster connectivity (`GET /collections`), `developer_docs` availability (`GET /collections/developer_docs`), vector config (`1536` dims, `Cosine`), and `points_count`. A separate `qdrant-keepalive` repository is not required.
+- **Monitoring:** `.github/workflows/qdrant-health-check.yml` (**Qdrant Cloud Health Check**) in this repository runs approximately every 6 days at `06:00 UTC` (`0 6 */6 * *`, plus manual `workflow_dispatch`) using `QDRANT_URL` and `QDRANT_API_KEY` secrets to verify cluster connectivity (`GET /collections`), `developer_docs` availability (`GET /collections/developer_docs`), vector config (`1536` dims, `Cosine`), and `points_count`. A separate `qdrant-keepalive` repository is not required.
 
 ---
 

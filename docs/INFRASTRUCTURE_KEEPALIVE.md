@@ -21,7 +21,7 @@ MINERVA already has an automated Qdrant Cloud health-check workflow in its main 
 
 - **Workflow File:** [`.github/workflows/qdrant-health-check.yml`](../.github/workflows/qdrant-health-check.yml)
 - **Workflow Name:** `Qdrant Cloud Health Check`
-- **Schedule:** Daily at `06:00 UTC` (`cron: "0 6 * * *"`)
+- **Schedule:** Approximately every 6 days at `06:00 UTC` (`cron: "0 6 */6 * *"`)
 - **Manual Execution:** `workflow_dispatch` (can be triggered manually from the GitHub Actions tab)
 - **Collection Monitored:** `developer_docs`
 - **Separate Repository Not Required:** A separate `qdrant-keepalive` repository is **not required** for the current setup, and no duplicate workflow should be created.
@@ -50,7 +50,7 @@ The workflow never inserts vectors, overwrites existing points, deletes points, 
 
 ### Inactivity Reset Verification Status
 > **Important Technical Clarification:**
-> - **Verified:** `.github/workflows/qdrant-health-check.yml` runs scheduled daily (`06:00 UTC`) and manual (`workflow_dispatch`) read-only health checks (`GET /collections` and `GET /collections/developer_docs`) against the Qdrant Cloud cluster and `developer_docs` collection.
+> - **Verified:** `.github/workflows/qdrant-health-check.yml` runs scheduled (~every 6 days at `06:00 UTC`) and manual (`workflow_dispatch`) read-only health checks (`GET /collections` and `GET /collections/developer_docs`) against the Qdrant Cloud cluster and `developer_docs` collection.
 > - **Not yet verified:** Whether these read-only API requests reset Qdrant Cloud's Free Tier inactivity timer and prevent cluster suspension or deletion has **not been confirmed** by official Qdrant documentation or Qdrant Support for this cluster.
 >
 > Do not assume that a passing health check guarantees prevention of Free Tier suspension or deletion. Confirm this behavior directly with Qdrant documentation/support, and continue monitoring Qdrant Cloud email notifications.
