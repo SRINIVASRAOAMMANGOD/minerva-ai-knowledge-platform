@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuthProvider } from '../contexts/AuthContext';
+import { ThemeProvider } from '../contexts/ThemeContext';
 import { AppRoutes } from '../App';
 import { authApi } from '../api/auth';
 import { chatApi } from '../api/chat';
@@ -68,11 +69,13 @@ function renderApp(initialPath = '/') {
   });
   return render(
     <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[initialPath]}>
-        <AuthProvider>
-          <AppRoutes />
-        </AuthProvider>
-      </MemoryRouter>
+      <ThemeProvider>
+        <MemoryRouter initialEntries={[initialPath]}>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </MemoryRouter>
+      </ThemeProvider>
     </QueryClientProvider>,
   );
 }
@@ -80,6 +83,8 @@ function renderApp(initialPath = '/') {
 describe('Phase 9 React Frontend', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.removeItem('minerva-theme');
+    document.documentElement.classList.remove('dark');
     vi.mocked(authApi.getMe).mockRejectedValue(new Error('401'));
     vi.mocked(authApi.getGuestSession).mockRejectedValue(new Error('401'));
     vi.mocked(chatApi.listConversations).mockResolvedValue({
@@ -936,5 +941,53 @@ describe('Phase 9 React Frontend', () => {
     renderApp('/chat/16');
     await waitFor(() => expect(chatApi.getConversation).toHaveBeenCalledWith(16));
     expect(authApi.startGuestSession).toHaveBeenCalledTimes(1); // Not called for registered user
+  });
+
+  it('defaults to Light Mode, places theme toggle only in top navbar, switches themes, and persists across refresh', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.startGuestSession).mockResolvedValue({
+      id: 120,
+      is_active: true,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+
+    const { unmount } = renderApp('/chat');
+    await screen.findByText(/What knowledge would you like to explore/i);
+
+    // 1. Default theme is Light Mode
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+
+    // 2. Toggle exists ONLY once in the top navbar
+    const toDarkBtns = screen.getAllByRole('button', { name: 'Switch to Dark Mode' });
+    expect(toDarkBtns).toHaveLength(1);
+    expect(toDarkBtns[0].closest('header')).not.toBeNull();
+    expect(toDarkBtns[0].closest('aside')).toBeNull();
+
+    // 3. Clicking toggle switches to Dark Mode and persists in localStorage
+    await user.click(toDarkBtns[0]);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    expect(localStorage.getItem('minerva-theme')).toBe('dark');
+    expect(screen.getByRole('button', { name: 'Switch to Light Mode' })).toBeInTheDocument();
+
+    // 4. Navigate to Documents and back; theme remains Dark Mode
+    await user.click(screen.getByRole('link', { name: /Document Library/i }));
+    await screen.findByRole('heading', { name: 'Document Library' });
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    // 5. Simulate refresh (unmount & remount) -> restores Dark Mode from localStorage
+    unmount();
+    renderApp('/chat');
+    await screen.findByText(/What knowledge would you like to explore/i);
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+
+    // 6. Toggle back to Light Mode and verify Login/Register pages have no duplicate toggle and inherit theme
+    await user.click(screen.getByRole('button', { name: 'Switch to Light Mode' }));
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
+    expect(localStorage.getItem('minerva-theme')).toBe('light');
+
+    await user.click(screen.getAllByRole('link', { name: 'Sign In' })[0]);
+    await screen.findByText('Sign in to MINERVA');
+    expect(screen.queryByRole('button', { name: /Switch to (Dark|Light) Mode/i })).not.toBeInTheDocument();
   });
 });

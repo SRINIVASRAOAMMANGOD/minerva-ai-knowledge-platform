@@ -10,7 +10,7 @@ interface BrandLogoProps {
 export function BrandLogo({ className = '', size = 28 }: BrandLogoProps) {
   return (
     <span
-      className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white text-zinc-950 ${className}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-zinc-900/15 bg-zinc-950 text-white dark:border-white/15 dark:bg-white dark:text-zinc-950 ${className}`}
       style={{ width: size, height: size }}
       aria-hidden="true"
     >
