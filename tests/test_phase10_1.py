@@ -266,16 +266,27 @@ class TestUsageAndQuotas:
         monkeypatch.setenv("USER_FREE_REQUEST_LIMIT", "2")
         user = make_client()
         headers = _register(user, "concurrent@example.com")
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            user.post(
+                "/upload", files={"file": ("c.txt", b"Concurrent quota test doc", "text/plain")}, headers=headers
+            )
 
         def _call():
             return user.post(
                 "/ask",
-                json={"question": "hi", "model_id": DEFAULT_FREE_MODEL_ID},
+                json={"question": "Concurrent", "model_id": DEFAULT_FREE_MODEL_ID},
                 headers=headers,
             ).status_code
 
-        with ThreadPoolExecutor(max_workers=4) as pool:
-            codes = list(pool.map(lambda _: _call(), range(4)))
+        with (
+            patch("rag.qdrant_store.embed", side_effect=_fake_embed),
+            patch(
+                "rag.chain._call_llm",
+                return_value={"content": "OK", "usage": {"prompt_tokens": 5, "completion_tokens": 3, "total_tokens": 8}},
+            ),
+        ):
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                codes = list(pool.map(lambda _: _call(), range(4)))
 
         assert codes.count(200) == 2
         assert codes.count(429) == 2
@@ -292,6 +303,11 @@ class TestUsageAndQuotas:
         h_b = _register(user_b, "usage_b@example.com")
         guest.post("/guest/session")
 
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            user_a.post(
+                "/upload", files={"file": ("ua.txt", b"User A doc content", "text/plain")}, headers=h_a
+            )
+
         with (
             patch("rag.qdrant_store.embed", side_effect=_fake_embed),
             patch(
@@ -305,7 +321,7 @@ class TestUsageAndQuotas:
             assert (
                 user_a.post(
                     "/ask",
-                    json={"question": "q a", "model_id": DEFAULT_FREE_MODEL_ID},
+                    json={"question": "User A", "model_id": DEFAULT_FREE_MODEL_ID},
                     headers=h_a,
                 ).status_code
                 == 200

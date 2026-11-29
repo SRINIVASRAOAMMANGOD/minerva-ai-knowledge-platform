@@ -9,7 +9,7 @@ import requests
 from sqlalchemy.orm import Session
 
 from app.core.models_config import validate_model_selection
-from app.services.usage_service import check_and_reserve_quota, record_usage
+from app.services.usage_service import check_and_reserve_quota, record_usage, release_quota_reservation
 from database.models import GuestSession, User
 from database.repositories import ConversationRepository, MessageRepository
 from rag.chain import LLMProviderError, answer_question
@@ -103,6 +103,7 @@ def ask(
             result = answer_question(question)
     except LLMProviderError as exc:
         if actor_user is not None or actor_guest is not None:
+            release_quota_reservation(db, user=actor_user, guest=actor_guest, model_info=model_info)
             record_usage(
                 db,
                 user=actor_user,
@@ -115,6 +116,7 @@ def ask(
         raise
     except (requests.Timeout, requests.RequestException) as exc:
         if actor_user is not None or actor_guest is not None:
+            release_quota_reservation(db, user=actor_user, guest=actor_guest, model_info=model_info)
             record_usage(
                 db,
                 user=actor_user,
@@ -125,16 +127,24 @@ def ask(
                 error_code=type(exc).__name__,
             )
         raise
+    except Exception:
+        if actor_user is not None or actor_guest is not None:
+            release_quota_reservation(db, user=actor_user, guest=actor_guest, model_info=model_info)
+        raise
 
+    llm_called = bool(result.get("llm_called", True))
     if actor_user is not None or actor_guest is not None:
-        record_usage(
-            db,
-            user=actor_user,
-            guest=actor_guest,
-            model_info=model_info,
-            usage_data=result.get("usage"),
-            call_status="success",
-        )
+        if not llm_called:
+            release_quota_reservation(db, user=actor_user, guest=actor_guest, model_info=model_info)
+        else:
+            record_usage(
+                db,
+                user=actor_user,
+                guest=actor_guest,
+                model_info=model_info,
+                usage_data=result.get("usage"),
+                call_status="success",
+            )
 
     if conv is not None:
         try:

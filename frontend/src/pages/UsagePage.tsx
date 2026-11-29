@@ -6,6 +6,8 @@ export function UsagePage() {
   const { data: usage, isLoading: usageLoading } = useQuery({
     queryKey: ['usage'],
     queryFn: () => modelsUsageApi.getUsage(),
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const { data: modelsData } = useQuery({

@@ -151,7 +151,7 @@ def answer_question(
     logger.debug("Search completed in %.3fs, %d match(es)", time.time() - t0, len(matches))
 
     if not matches:
-        return {"answer": "No indexed documents found.", "sources": [], "usage": {}}
+        return {"answer": "No indexed documents found.", "sources": [], "usage": {}, "llm_called": False}
 
     threshold = float(os.getenv("SCORE_THRESHOLD", "1.0"))
     relevant_matches = [m for m in matches if m["distance"] <= threshold]
@@ -161,18 +161,18 @@ def answer_question(
             "No matches within threshold %.2f. Best distance: %.4f",
             threshold, matches[0]["distance"],
         )
-        return {"answer": "No relevant documents found.", "sources": [], "usage": {}}
+        return {"answer": "No relevant documents found.", "sources": [], "usage": {}, "llm_called": False}
 
     deduped = deduplicate_matches(relevant_matches)
     reranked = rerank_matches(question, deduped)
     context, used_matches = build_context(reranked)
 
     if not context:
-        return {"answer": "No relevant documents found.", "sources": [], "usage": {}}
+        return {"answer": "No relevant documents found.", "sources": [], "usage": {}, "llm_called": False}
 
     api_key = OPENROUTER_API_KEY
     if not api_key:
-        return {"answer": "Set OPENROUTER_API_KEY in your environment first.", "sources": [], "usage": {}}
+        return {"answer": "Set OPENROUTER_API_KEY in your environment first.", "sources": [], "usage": {}, "llm_called": False}
 
     model = model_id or os.getenv("OPENROUTER_MODEL", OPENROUTER_MODEL)
     history_block = build_history_block(history)
@@ -202,4 +202,4 @@ def answer_question(
     sources = sorted({m["source"] for m in used_matches if m.get("source")})
     logger.info("Answered question using %d chunk(s). Sources: %s", len(used_matches), sources)
 
-    return {"answer": answer, "sources": sources, "usage": usage, "model_id": model}
+    return {"answer": answer, "sources": sources, "usage": usage, "model_id": model, "llm_called": True}

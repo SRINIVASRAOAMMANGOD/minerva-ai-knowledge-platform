@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 
 import requests
 from fastapi import HTTPException, status
-from sqlalchemy import func, update
+from sqlalchemy import case, func, update
 from sqlalchemy.orm import Session
 
 from app.core.models_config import (
@@ -82,6 +82,42 @@ def check_and_reserve_quota(
                     status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                     detail=f"Paid model budget (${budget:.2f}) exhausted. Switch to a free model or contact an admin.",
                 )
+
+
+def release_quota_reservation(
+    db: Session,
+    *,
+    user: User | None,
+    guest: GuestSession | None,
+    model_info: ApprovedModel,
+) -> None:
+    """Release a previously reserved request slot when the LLM was not called or failed."""
+    if guest is not None:
+        db.execute(
+            update(GuestSession)
+            .where(GuestSession.id == guest.id)
+            .values(
+                requests_used=case(
+                    (GuestSession.requests_used > 0, GuestSession.requests_used - 1),
+                    else_=0,
+                )
+            )
+        )
+        db.commit()
+        return
+
+    if user is not None and model_info.is_free:
+        db.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(
+                free_requests_used=case(
+                    (User.free_requests_used > 0, User.free_requests_used - 1),
+                    else_=0,
+                )
+            )
+        )
+        db.commit()
 
 
 def record_usage(
@@ -178,6 +214,7 @@ def get_usage_summary(
     """Return usage summary, per-model breakdown, recent history, and quota limits."""
     if guest is not None:
         fresh_guest = db.get(GuestSession, guest.id) or guest
+        db.refresh(fresh_guest)
         used = int(fresh_guest.requests_used)
         limit = get_guest_free_limit()
         flt = UsageRecord.guest_session_id == guest.id
@@ -187,6 +224,7 @@ def get_usage_summary(
         reset_info = fresh_guest.expires_at.isoformat() if fresh_guest.expires_at else None
     elif user is not None:
         fresh_user = db.get(User, user.id) or user
+        db.refresh(fresh_user)
         used = int(fresh_user.free_requests_used)
         limit = get_user_free_limit()
         flt = UsageRecord.owner_id == user.id

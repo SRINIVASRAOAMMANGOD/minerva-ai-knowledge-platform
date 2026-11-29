@@ -546,4 +546,96 @@ describe('Phase 9 React Frontend', () => {
       expect(documentsApi.upload).toHaveBeenCalledWith(file, undefined, 'others', 'Exam study notes'),
     );
   });
+
+  it('immediately refreshes quota indicator after sending a chat message', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValueOnce({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+    });
+    vi.mocked(modelsUsageApi.getUsage)
+      .mockResolvedValueOnce({
+        actor_type: 'user',
+        requests_used: 0,
+        requests_limit: 50,
+        requests_remaining: 50,
+        paid_spend_usd: 0,
+        paid_budget_usd: 5,
+        total_tokens: 0,
+        by_model: [],
+        history: [],
+        reset_at: null,
+        openrouter_account: null,
+      })
+      .mockResolvedValue({
+        actor_type: 'user',
+        requests_used: 1,
+        requests_limit: 50,
+        requests_remaining: 49,
+        paid_spend_usd: 0,
+        paid_budget_usd: 5,
+        total_tokens: 25,
+        by_model: [],
+        history: [],
+        reset_at: null,
+        openrouter_account: null,
+      });
+    vi.mocked(chatApi.createConversation).mockResolvedValueOnce({
+      id: 91,
+      owner_id: 1,
+      guest_session_id: null,
+      title: 'Hello',
+      model_id: 'nvidia/nemotron-3.5-lightning:free',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.ask).mockResolvedValueOnce({
+      answer: 'Hi there!',
+      sources: [],
+      conversation_id: 91,
+      model_id: 'nvidia/nemotron-3.5-lightning:free',
+    });
+    vi.mocked(chatApi.getHistory).mockResolvedValue({
+      items: [
+        {
+          id: 1,
+          conversation_id: 91,
+          role: 'user',
+          content: 'Hello',
+          sources: [],
+          created_at: new Date().toISOString(),
+        },
+        {
+          id: 2,
+          conversation_id: 91,
+          role: 'assistant',
+          content: 'Hi there!',
+          sources: [],
+          created_at: new Date().toISOString(),
+        },
+      ],
+      total: 2,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(chatApi.listConversationDocuments).mockResolvedValue([]);
+
+    renderApp('/chat');
+
+    expect(await screen.findByText(/Quota: 0\/50 free requests/i)).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Message input'), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+
+    expect(await screen.findByText(/Quota: 1\/50 free requests/i)).toBeInTheDocument();
+  });
 });

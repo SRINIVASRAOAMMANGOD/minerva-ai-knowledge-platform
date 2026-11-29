@@ -233,3 +233,72 @@ class TestCategoriesAndPrompts:
         assert res.status_code == 200
         assert "Legal / Policies / Regulations" in captured["system_prompt"]
         assert "Internal onboarding runbook" in captured["system_prompt"]
+
+
+# ---------------------------------------------------------------------------
+# 3. Usage / Quota Tracking Accuracy & Reservation Release
+# ---------------------------------------------------------------------------
+class TestUsageTrackingAndRelease:
+    def test_empty_context_and_provider_failure_do_not_consume_quota(self, make_client, monkeypatch):
+        monkeypatch.setenv("DISABLE_OPENROUTER_KEY_CHECK", "true")
+        user = make_client()
+        headers = _register(user, "quota_release@example.com")
+        conv_id = user.post("/conversations", json={"title": "Empty"}, headers=headers).json()["id"]
+
+        # 1. Empty-context request (no attached docs -> LLM not called) must NOT consume quota
+        r_empty = user.post(
+            "/ask",
+            json={"question": "anything", "conversation_id": conv_id, "model_id": DEFAULT_FREE_MODEL_ID},
+            headers=headers,
+        )
+        assert r_empty.status_code == 200
+        assert r_empty.json()["answer"] == "No indexed documents found."
+        u1 = user.get("/usage", headers=headers).json()
+        assert u1["requests_used"] == 0
+        assert u1["history"] == []
+
+        # 2. Provider failure (429) must release reservation and log failed status
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            doc_id = user.post(
+                "/upload", files={"file": ("d.txt", b"Alpha beta gamma", "text/plain")}, headers=headers
+            ).json()["document_id"]
+        user.post(f"/conversations/{conv_id}/documents/{doc_id}", headers=headers)
+
+        from unittest.mock import MagicMock
+
+        with (
+            patch("rag.qdrant_store.embed", side_effect=_fake_embed),
+            patch("rag.chain.requests.post", return_value=MagicMock(status_code=429)),
+        ):
+            r_fail = user.post(
+                "/ask",
+                json={"question": "alpha", "conversation_id": conv_id, "model_id": DEFAULT_FREE_MODEL_ID},
+                headers=headers,
+            )
+        assert r_fail.status_code == 429
+        u2 = user.get("/usage", headers=headers).json()
+        assert u2["requests_used"] == 0
+        assert len(u2["history"]) == 1
+        assert u2["history"][0]["status"] == "failed"
+
+        # 3. Successful LLM call consumes 1 quota and records tokens
+        with (
+            patch("rag.qdrant_store.embed", side_effect=_fake_embed),
+            patch(
+                "rag.chain._call_llm",
+                return_value={
+                    "content": "OK",
+                    "usage": {"prompt_tokens": 11, "completion_tokens": 7, "total_tokens": 18},
+                },
+            ),
+        ):
+            r_ok = user.post(
+                "/ask",
+                json={"question": "alpha", "conversation_id": conv_id, "model_id": DEFAULT_FREE_MODEL_ID},
+                headers=headers,
+            )
+        assert r_ok.status_code == 200
+        u3 = user.get("/usage", headers=headers).json()
+        assert u3["requests_used"] == 1
+        assert u3["requests_remaining"] == u3["requests_limit"] - 1
+        assert u3["total_tokens"] == 18

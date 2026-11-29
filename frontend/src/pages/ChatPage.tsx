@@ -69,9 +69,11 @@ export function ChatPage() {
     queryFn: () => modelsUsageApi.getModels(),
   });
 
-  const { data: usageData } = useQuery({
+  const { data: usageData, refetch: refetchUsage } = useQuery({
     queryKey: ['usage'],
     queryFn: () => modelsUsageApi.getUsage(),
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const { data: libraryData } = useQuery({
@@ -90,6 +92,10 @@ export function ChatPage() {
   const attachedIds = new Set(currentAttachments.map((d) => d.id));
 
   // Sync model selector with conversation model or default
+  useEffect(() => {
+    void refetchUsage();
+  }, [activeConvId, refetchUsage]);
+
   useEffect(() => {
     if (activeConvId && convMeta?.model_id) {
       setSelectedModelId(convMeta.model_id);
@@ -183,11 +189,12 @@ export function ChatPage() {
       }
       await queryClient.invalidateQueries({ queryKey: ['messages', targetConvId] });
       void queryClient.invalidateQueries({ queryKey: ['conversations'] });
-      void queryClient.invalidateQueries({ queryKey: ['usage'] });
       setOptimisticMsgs([]);
     } catch (err) {
       setError(extractErrorMessage(err));
     } finally {
+      await queryClient.invalidateQueries({ queryKey: ['usage'] });
+      await refetchUsage();
       setSending(false);
     }
   };
