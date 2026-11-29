@@ -22,7 +22,7 @@ GUEST_COOKIE_NAME: str = os.getenv("GUEST_COOKIE_NAME", "guest_session_id")
 _LEGACY_HOURS = os.getenv("GUEST_SESSION_EXPIRE_HOURS")
 GUEST_SESSION_TTL_MINUTES: int = int(
     os.getenv("GUEST_SESSION_TTL_MINUTES")
-    or (str(int(_LEGACY_HOURS) * 60) if _LEGACY_HOURS else "60")
+    or (str(int(_LEGACY_HOURS) * 60) if _LEGACY_HOURS else "30")
 )
 GUEST_COOKIE_SECURE: bool = os.getenv("GUEST_COOKIE_SECURE", "false").lower() == "true"
 GUEST_UPLOAD_ROOT: Path = Path("data") / "guest_uploads"

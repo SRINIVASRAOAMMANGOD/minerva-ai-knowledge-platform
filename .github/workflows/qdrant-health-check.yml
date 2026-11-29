@@ -1,0 +1,85 @@
+name: Qdrant Cloud Health Check
+
+on:
+  schedule:
+    # Run daily at 06:00 UTC.
+    # Note: Per Qdrant Cloud's Free Tier policy, clusters suspend after 1 week of inactivity
+    # (and are deleted after 4 weeks). Read-only API requests (REST/gRPC) count as activity
+    # and reset the inactivity timer, though this workflow primarily monitors health & schema.
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+jobs:
+  qdrant-health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Qdrant Cloud cluster and developer_docs collection
+        env:
+          QDRANT_URL: ${{ secrets.QDRANT_URL }}
+          QDRANT_API_KEY: ${{ secrets.QDRANT_API_KEY }}
+          QDRANT_COLLECTION_NAME: developer_docs
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.error
+          import urllib.request
+
+          base_url = (os.environ.get("QDRANT_URL") or "").strip().rstrip("/")
+          api_key = (os.environ.get("QDRANT_API_KEY") or "").strip()
+          collection = (os.environ.get("QDRANT_COLLECTION_NAME") or "developer_docs").strip()
+
+          if not base_url or not api_key:
+              print("ERROR: QDRANT_URL and QDRANT_API_KEY secrets must be configured.", file=sys.stderr)
+              sys.exit(1)
+
+          def get_json(path: str) -> dict:
+              req = urllib.request.Request(
+                  f"{base_url}{path}",
+                  headers={"api-key": api_key, "Accept": "application/json"},
+                  method="GET",
+              )
+              with urllib.request.urlopen(req, timeout=15) as resp:
+                  if resp.status != 200:
+                      raise RuntimeError(f"Unexpected HTTP status {resp.status} for {path}")
+                  raw = resp.read().decode("utf-8")
+                  try:
+                      return json.loads(raw)
+                  except json.JSONDecodeError:
+                      return {"raw": raw}
+
+          try:
+              # 1. Read-only cluster check (does not insert or modify data)
+              collections_resp = get_json("/collections")
+              if collections_resp.get("status") != "ok":
+                  raise RuntimeError(f"Cluster collections check failed: {collections_resp}")
+
+              # 2. Verify developer_docs collection availability and vector config
+              col_resp = get_json(f"/collections/{collection}")
+              if col_resp.get("status") != "ok":
+                  raise RuntimeError(f"Collection '{collection}' check failed: {col_resp}")
+
+              result = col_resp.get("result", {})
+              vectors = result.get("config", {}).get("params", {}).get("vectors", {})
+              size = vectors.get("size")
+              distance = vectors.get("distance")
+              points_count = result.get("points_count")
+
+              if size != 1536 or str(distance).lower() != "cosine":
+                  raise RuntimeError(
+                      f"Unexpected collection config for '{collection}': size={size}, distance={distance}"
+                  )
+
+              print(
+                  f"OK: Qdrant cluster healthy; collection='{collection}' "
+                  f"size={size} distance={distance} points_count={points_count}"
+              )
+          except urllib.error.HTTPError as exc:
+              print(f"ERROR: Qdrant HTTP error status={exc.code}", file=sys.stderr)
+              sys.exit(1)
+          except Exception as exc:
+              print(f"ERROR: Qdrant health check failed: {exc}", file=sys.stderr)
+              sys.exit(1)
+          PY

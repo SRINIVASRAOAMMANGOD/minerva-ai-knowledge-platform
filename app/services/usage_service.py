@@ -155,11 +155,15 @@ def _fetch_openrouter_account_info() -> dict | None:
         if resp.status_code != 200:
             return None
         data = resp.json().get("data") or {}
+        free_daily = data.get("free_model_daily_requests") or {}
         return {
             "label": data.get("label"),
             "usage_usd": data.get("usage"),
             "limit_usd": data.get("limit"),
             "is_free_tier": data.get("is_free_tier"),
+            "free_daily_used": free_daily.get("used"),
+            "free_daily_limit": free_daily.get("limit"),
+            "free_daily_remaining": free_daily.get("remaining"),
         }
     except Exception:
         return None
@@ -246,17 +250,27 @@ def get_usage_summary(
     ]
 
     total_tokens = sum(m["total_tokens"] for m in by_model)
+    or_info = _fetch_openrouter_account_info()
+
+    effective_limit = limit
+    effective_remaining = max(0, limit - used)
+    if or_info:
+        if or_info.get("free_daily_limit") is not None:
+            effective_limit = min(effective_limit, int(or_info["free_daily_limit"]))
+            effective_remaining = max(0, effective_limit - used)
+        if or_info.get("free_daily_remaining") is not None:
+            effective_remaining = min(effective_remaining, max(0, int(or_info["free_daily_remaining"])))
 
     return {
         "actor_type": actor_type,
         "requests_used": used,
-        "requests_limit": limit,
-        "requests_remaining": max(0, limit - used),
+        "requests_limit": effective_limit,
+        "requests_remaining": effective_remaining,
         "paid_spend_usd": paid_spend,
         "paid_budget_usd": paid_budget,
         "total_tokens": total_tokens,
         "by_model": by_model,
         "history": history,
         "reset_at": reset_info,
-        "openrouter_account": _fetch_openrouter_account_info() if user is not None else None,
+        "openrouter_account": or_info if user is not None else None,
     }

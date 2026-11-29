@@ -19,9 +19,20 @@ export const documentsApi = {
     return data;
   },
 
-  upload: async (file: File, onProgress?: (pct: number) => void) => {
+  upload: async (
+    file: File,
+    onProgress?: (pct: number) => void,
+    category?: string,
+    categoryDescription?: string,
+  ) => {
     const form = new FormData();
     form.append('file', file);
+    if (category) {
+      form.append('category', category);
+    }
+    if (category === 'others' && categoryDescription?.trim()) {
+      form.append('category_description', categoryDescription.trim());
+    }
     const { data } = await apiClient.post<UploadResponse>('/upload', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (evt) => {
@@ -29,6 +40,18 @@ export const documentsApi = {
           onProgress(Math.round((evt.loaded * 100) / evt.total));
         }
       },
+    });
+    return data;
+  },
+
+  updateCategory: async (
+    docId: number,
+    category: string,
+    categoryDescription?: string | null,
+  ) => {
+    const { data } = await apiClient.patch<DocumentItem>(`/documents/${docId}/category`, {
+      category,
+      category_description: category === 'others' ? categoryDescription || null : null,
     });
     return data;
   },

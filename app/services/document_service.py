@@ -14,6 +14,7 @@ from fastapi import UploadFile
 from pypdf import PdfReader
 from sqlalchemy.orm import Session
 
+from app.core.prompt_config import validate_document_category
 from app.services.guest_service import get_guest_upload_dir
 from app.services.storage_service import (
     StorageError,
@@ -118,6 +119,8 @@ async def ingest_document(
     db: Session,
     owner_id: int | None = None,
     guest_session_id: int | None = None,
+    category: str = "general",
+    category_description: str | None = None,
 ) -> dict:
     """
     Full upload pipeline:
@@ -125,11 +128,19 @@ async def ingest_document(
     - Guest sessions (`guest_session_id` set): temporary guest dir + ChromaDB namespacing.
     - Anonymous legacy (`owner_id` & `guest_session_id` None): Phase 1/2 compatible flow.
     """
+    cat, cat_desc = validate_document_category(category, category_description)
     display_name = sanitize_filename(file.filename)
     repo = DocumentRepository(db)
 
     if owner_id is not None:
-        return await _ingest_registered_user_document(file, display_name, owner_id, repo)
+        return await _ingest_registered_user_document(
+            file,
+            display_name,
+            owner_id,
+            repo,
+            category=cat,
+            category_description=cat_desc,
+        )
 
     # Guest or legacy anonymous flow
     suffix = Path(display_name).suffix.lower().lstrip(".")
@@ -155,6 +166,8 @@ async def ingest_document(
         chroma_doc_name=chroma_doc_name,
         owner_id=None,
         guest_session_id=guest_session_id,
+        category=cat,
+        category_description=cat_desc,
         status="pending",
     )
 
@@ -174,6 +187,8 @@ async def ingest_document(
             "message": "indexed",
             "document_id": doc_record.id,
             "status": "indexed",
+            "category": cat,
+            "category_description": cat_desc,
         }
     except Exception as exc:
         repo.mark_failed(doc_record.id, _sanitize_processing_error(exc))
@@ -185,6 +200,9 @@ async def _ingest_registered_user_document(
     display_name: str,
     owner_id: int,
     repo: DocumentRepository,
+    *,
+    category: str = "general",
+    category_description: str | None = None,
 ) -> dict:
     """Persistent upload, validation, storage, and indexing for registered users."""
     content = await file.read()
@@ -215,6 +233,8 @@ async def _ingest_registered_user_document(
             content_type=detected_mime,
             chroma_doc_name=chroma_doc_name,
             owner_id=owner_id,
+            category=category,
+            category_description=category_description,
             status="uploaded",
         )
     except Exception:
@@ -245,6 +265,8 @@ async def _ingest_registered_user_document(
             "message": "indexed",
             "document_id": doc_record.id,
             "status": "processed",
+            "category": category,
+            "category_description": category_description,
         }
     except Exception as exc:
         repo.mark_failed(doc_record.id, _sanitize_processing_error(exc))

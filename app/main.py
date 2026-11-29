@@ -17,7 +17,7 @@ from database.engine import DATABASE_URL, SessionLocal, engine
 from database.models import Base
 
 logger = logging.getLogger(__name__)
-_CLEANUP_INTERVAL_SECONDS = int(os.getenv("GUEST_CLEANUP_INTERVAL_MINUTES", "15")) * 60
+_CLEANUP_INTERVAL_SECONDS = int(os.getenv("GUEST_CLEANUP_INTERVAL_MINUTES", "5")) * 60
 
 
 async def _scheduled_guest_cleanup() -> None:

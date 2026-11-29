@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { authApi } from '../api/auth';
 import { setAuthExpiredHandler } from '../api/client';
@@ -23,6 +24,8 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [user, setUser] = useState<User | null>(null);
   const [guestSession, setGuestSession] = useState<GuestSession | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -47,20 +50,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setGuestSession(null);
     } catch {
       setUser(null);
+      queryClient.clear();
       try {
-        const gs = await authApi.getGuestSession();
-        setGuestSession(gs);
-      } catch {
-        try {
-          const newGs = await authApi.startGuestSession();
-          setGuestSession(newGs);
-        } catch {
-          setGuestSession(null);
+        // Every full page refresh for a guest starts a fresh isolated guest session
+        const newGs = await authApi.startGuestSession();
+        setGuestSession(newGs);
+        if (location.pathname.startsWith('/chat/')) {
+          navigate('/chat', { replace: true });
         }
+      } catch {
+        setGuestSession(null);
       }
     } finally {
       setIsLoading(false);
     }
+    // Run once on initial mount / full page refresh
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {

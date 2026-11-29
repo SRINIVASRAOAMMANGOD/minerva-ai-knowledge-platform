@@ -3,6 +3,7 @@ app/routes/guest.py
 Guest session creation, validation, and termination routes.
 Uses HttpOnly cookies and never exposes raw session secrets in responses.
 """
+import os
 from fastapi import APIRouter, Depends, Response, status
 from sqlalchemy.orm import Session
 
@@ -28,12 +29,13 @@ def start_guest_session(response: Response, db: Session = Depends(get_db)):
     Always issues a fresh session ID to prevent session fixation.
     """
     session, raw_token = create_guest_session(db)
+    samesite = os.getenv("GUEST_COOKIE_SAMESITE", "lax").lower()
     response.set_cookie(
         key=GUEST_COOKIE_NAME,
         value=raw_token,
         httponly=True,
         secure=GUEST_COOKIE_SECURE,
-        samesite="lax",
+        samesite=samesite,
         max_age=GUEST_SESSION_TTL_MINUTES * 60,
     )
     return session

@@ -50,6 +50,7 @@ vi.mock('../api/documents', () => ({
   documentsApi: {
     listLibrary: vi.fn(),
     upload: vi.fn(),
+    updateCategory: vi.fn(),
     getMetadata: vi.fn(),
     download: vi.fn(),
     retry: vi.fn(),
@@ -422,5 +423,127 @@ describe('Phase 9 React Frontend', () => {
     // Navigate to Usage & Quotas dashboard
     await user.click(screen.getByRole('link', { name: /Usage & Quotas/i }));
     expect(await screen.findByText('1 / 20')).toBeInTheDocument();
+  });
+
+  it('starts a fresh guest session on page refresh without restoring previous conversation', async () => {
+    vi.mocked(authApi.getMe).mockRejectedValueOnce(new Error('401'));
+    vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({
+      id: 99,
+      is_active: true,
+      expires_at: new Date(Date.now() + 1800_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+    });
+
+    renderApp('/chat/16');
+
+    expect(await screen.findByPlaceholderText(/Ask a question/i)).toBeInTheDocument();
+    expect(authApi.startGuestSession).toHaveBeenCalledTimes(1);
+    expect(authApi.getGuestSession).not.toHaveBeenCalled();
+    expect(chatApi.getConversation).not.toHaveBeenCalled();
+  });
+
+  it('preserves registered-user conversation on page refresh', async () => {
+    vi.mocked(authApi.getMe).mockResolvedValueOnce({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.listConversations).mockResolvedValue({
+      items: [
+        {
+          id: 16,
+          owner_id: 1,
+          guest_session_id: null,
+          title: 'Saved Chat',
+          model_id: 'google/gemini-2.5-flash-lite',
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    });
+    vi.mocked(chatApi.getConversation).mockResolvedValueOnce({
+      id: 16,
+      owner_id: 1,
+      guest_session_id: null,
+      title: 'Saved Chat',
+      model_id: 'google/gemini-2.5-flash-lite',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.getHistory).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(chatApi.listConversationDocuments).mockResolvedValueOnce([]);
+
+    renderApp('/chat/16');
+
+    await waitFor(() => expect(chatApi.getConversation).toHaveBeenCalledWith(16));
+    expect(authApi.startGuestSession).not.toHaveBeenCalled();
+  });
+
+  it('shows document category selector and Others custom description box on upload', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValueOnce({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+    });
+    vi.mocked(chatApi.createConversation).mockResolvedValueOnce({
+      id: 78,
+      owner_id: 1,
+      guest_session_id: null,
+      title: 'study.txt',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(documentsApi.upload).mockResolvedValueOnce({
+      filename: 'study.txt',
+      chunks: 1,
+      message: 'indexed',
+      document_id: 21,
+      status: 'processed',
+      category: 'others',
+      category_description: 'Exam study notes',
+    });
+
+    renderApp('/chat');
+
+    await user.click(await screen.findByRole('button', { name: 'Attach document' }));
+    const catSelect = await screen.findByLabelText('Document category');
+    await user.selectOptions(catSelect, 'others');
+    const descBox = await screen.findByLabelText('Custom document purpose description');
+    await user.type(descBox, 'Exam study notes');
+
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const file = new File(['notes'], 'study.txt', { type: 'text/plain' });
+    await user.upload(fileInput, file);
+
+    await waitFor(() =>
+      expect(documentsApi.upload).toHaveBeenCalledWith(file, undefined, 'others', 'Exam study notes'),
+    );
   });
 });

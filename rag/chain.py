@@ -10,6 +10,7 @@ import time
 import requests
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
+from app.core.prompt_config import build_system_prompt
 from rag.config import (
     LLM_MAX_RETRIES,
     LLM_TIMEOUT,
@@ -50,7 +51,12 @@ class LLMProviderError(Exception):
     wait=wait_exponential(multiplier=1, min=1, max=8),
     reraise=True,
 )
-def _call_llm(prompt: str, model: str, api_key: str) -> dict | str:
+def _call_llm(
+    prompt: str,
+    model: str,
+    api_key: str,
+    system_prompt: str = _SYSTEM_PROMPT,
+) -> dict | str:
     """POST to OpenRouter chat completions. Retried on network errors only."""
     response = requests.post(
         OPENROUTER_URL,
@@ -58,7 +64,7 @@ def _call_llm(prompt: str, model: str, api_key: str) -> dict | str:
         json={
             "model": model,
             "messages": [
-                {"role": "system", "content": _SYSTEM_PROMPT},
+                {"role": "system", "content": system_prompt},
                 {"role": "user", "content": prompt},
             ],
         },
@@ -124,6 +130,7 @@ def answer_question(
     history: list[dict] | None = None,
     document_ids: list[int] | None = None,
     model_id: str | None = None,
+    document_categories: list[tuple[str, str | None]] | None = None,
 ) -> dict:
     top_k = int(os.getenv("RETRIEVAL_TOP_K", str(RETRIEVAL_TOP_K)))
     retrieval_query = _build_retrieval_query(question, history)
@@ -179,7 +186,11 @@ def answer_question(
         prompt = f"Document Context:\n{context}\n\nQuestion:\n{question}\n\nAnswer:"
 
     t1 = time.time()
-    raw_result = _call_llm(prompt, model, api_key)
+    if document_categories is not None:
+        sys_prompt = build_system_prompt(document_categories)
+        raw_result = _call_llm(prompt, model, api_key, system_prompt=sys_prompt)
+    else:
+        raw_result = _call_llm(prompt, model, api_key)
     if isinstance(raw_result, dict):
         answer = raw_result["content"]
         usage = raw_result.get("usage") or {}

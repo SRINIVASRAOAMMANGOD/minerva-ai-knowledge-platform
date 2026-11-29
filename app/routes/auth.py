@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.core.security import ACCESS_TOKEN_EXPIRE_MINUTES, REFRESH_TOKEN_EXPIRE_DAYS
 from app.dependencies.auth import get_current_active_user
+from app.services.guest_service import GUEST_COOKIE_NAME
 from app.services.auth_service import (
     login_user,
     logout_user,
@@ -34,6 +35,7 @@ from database.schemas import (
 router = APIRouter(prefix="/auth", tags=["auth"])
 _optional_bearer = HTTPBearer(auto_error=False)
 _COOKIE_SECURE = os.getenv("AUTH_COOKIE_SECURE", os.getenv("GUEST_COOKIE_SECURE", "false")).lower() == "true"
+_COOKIE_SAMESITE = os.getenv("AUTH_COOKIE_SAMESITE", "lax").lower()
 
 
 def _set_auth_cookies(response: Response, tokens: TokenResponse) -> None:
@@ -42,7 +44,7 @@ def _set_auth_cookies(response: Response, tokens: TokenResponse) -> None:
         value=tokens.access_token,
         httponly=True,
         secure=_COOKIE_SECURE,
-        samesite="lax",
+        samesite=_COOKIE_SAMESITE,
         max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
     )
     response.set_cookie(
@@ -50,7 +52,7 @@ def _set_auth_cookies(response: Response, tokens: TokenResponse) -> None:
         value=tokens.refresh_token,
         httponly=True,
         secure=_COOKIE_SECURE,
-        samesite="lax",
+        samesite=_COOKIE_SAMESITE,
         max_age=REFRESH_TOKEN_EXPIRE_DAYS * 86400,
     )
 
@@ -65,6 +67,7 @@ def register(payload: RegisterRequest, response: Response, db: Session = Depends
     """Register a new user account and return access + refresh tokens."""
     tokens = register_user(payload, db)
     _set_auth_cookies(response, tokens)
+    response.delete_cookie(key=GUEST_COOKIE_NAME)
     return tokens
 
 
@@ -73,6 +76,7 @@ def login(payload: LoginRequest, response: Response, db: Session = Depends(get_d
     """Authenticate with email and password."""
     tokens = login_user(payload.email, payload.password, db)
     _set_auth_cookies(response, tokens)
+    response.delete_cookie(key=GUEST_COOKIE_NAME)
     return tokens
 
 

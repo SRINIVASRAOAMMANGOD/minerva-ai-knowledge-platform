@@ -98,6 +98,10 @@ class Document(Base):
     # Mirrors ChromaDB doc_name used in rag/store.py for future cross-reference
     chroma_doc_name: Mapped[str] = mapped_column(String(512), nullable=False)
     chunk_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    category: Mapped[str] = mapped_column(
+        String(64), default="general", server_default="general", nullable=False
+    )
+    category_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     status: Mapped[str] = mapped_column(
         Enum(
             "pending",

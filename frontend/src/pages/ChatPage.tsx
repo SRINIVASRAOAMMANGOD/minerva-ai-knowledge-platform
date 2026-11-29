@@ -21,6 +21,7 @@ import { documentsApi } from '../api/documents';
 import { modelsUsageApi } from '../api/modelsUsage';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import type { DocumentItem, Message } from '../types/api';
+import { DOCUMENT_CATEGORIES, getCategoryLabel } from '../utils/documentCategories';
 import { validateClientFile } from '../utils/fileValidation';
 
 export function ChatPage() {
@@ -39,6 +40,8 @@ export function ChatPage() {
   const [libraryModalOpen, setLibraryModalOpen] = useState(false);
   const [librarySearch, setLibrarySearch] = useState('');
   const [selectedModelId, setSelectedModelId] = useState<string>('');
+  const [uploadCategory, setUploadCategory] = useState<string>('general');
+  const [uploadCategoryDesc, setUploadCategoryDesc] = useState<string>('');
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -207,6 +210,10 @@ export function ChatPage() {
       setError(validationError);
       return;
     }
+    if (uploadCategory === 'others' && !uploadCategoryDesc.trim()) {
+      setError('Please describe the document and its intended purpose when selecting Others.');
+      return;
+    }
 
     setError(null);
     setUploadStatus(`Uploading ${file.name}...`);
@@ -222,7 +229,12 @@ export function ChatPage() {
         void queryClient.invalidateQueries({ queryKey: ['conversations'] });
         navigate(`/chat/${targetConvId}`, { replace: true });
       }
-      const res = await documentsApi.upload(file);
+      const res = await documentsApi.upload(
+        file,
+        undefined,
+        uploadCategory,
+        uploadCategory === 'others' ? uploadCategoryDesc.trim() : undefined,
+      );
       if (res.document_id && targetConvId) {
         await chatApi.attachDocument(targetConvId, res.document_id);
         await queryClient.invalidateQueries({ queryKey: ['conv-docs', targetConvId] });
@@ -414,6 +426,9 @@ export function ChatPage() {
               >
                 <FileText className="h-3.5 w-3.5 text-sky-400" />
                 <span>{doc.filename}</span>
+                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300">
+                  {getCategoryLabel(doc.category)}
+                </span>
                 <span className="text-[10px] text-slate-400">({doc.status})</span>
                 <button
                   type="button"
@@ -457,7 +472,36 @@ export function ChatPage() {
             </button>
 
             {menuOpen && (
-              <div className="absolute bottom-12 left-0 z-20 w-56 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+              <div className="absolute bottom-12 left-0 z-20 w-72 rounded-xl border border-slate-700 bg-slate-900 p-2.5 shadow-xl space-y-2">
+                <div>
+                  <label className="mb-1 block text-[11px] font-medium text-slate-400">
+                    Document Purpose / Category
+                  </label>
+                  <select
+                    aria-label="Document category"
+                    value={uploadCategory}
+                    onChange={(e) => setUploadCategory(e.target.value)}
+                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                  >
+                    {DOCUMENT_CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                {uploadCategory === 'others' && (
+                  <div>
+                    <textarea
+                      rows={2}
+                      value={uploadCategoryDesc}
+                      onChange={(e) => setUploadCategoryDesc(e.target.value)}
+                      placeholder="Describe the document and its intended purpose..."
+                      aria-label="Custom document purpose description"
+                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+                    />
+                  </div>
+                )}
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
@@ -548,7 +592,7 @@ export function ChatPage() {
                       <div className="truncate pr-2">
                         <div className="truncate font-medium text-slate-100">{doc.filename}</div>
                         <div className="text-[11px] text-slate-400">
-                          {doc.file_type.toUpperCase()} • {doc.status}
+                          {doc.file_type.toUpperCase()} • {doc.status} • {getCategoryLabel(doc.category)}
                         </div>
                       </div>
                       <button

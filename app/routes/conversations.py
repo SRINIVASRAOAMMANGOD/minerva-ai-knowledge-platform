@@ -197,7 +197,12 @@ def list_conversation_documents(
     actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
 ):
     _get_owned_conversation(conv_id, actor, db)
-    return ConversationRepository(db).list_documents(conv_id)
+    user, guest = actor
+    return ConversationRepository(db).list_documents(
+        conv_id,
+        owner_id=user.id if user else None,
+        guest_session_id=guest.id if guest else None,
+    )
 
 
 @router.post("/{conv_id}/documents/{doc_id}", status_code=201)

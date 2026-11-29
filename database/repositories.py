@@ -109,6 +109,8 @@ class DocumentRepository:
         storage_key: str | None = None,
         file_size: int = 0,
         content_type: str | None = None,
+        category: str = "general",
+        category_description: str | None = None,
         status: str = "pending",
     ) -> Document:
         doc = Document(
@@ -119,12 +121,30 @@ class DocumentRepository:
             storage_key=storage_key,
             file_size=file_size,
             content_type=content_type,
+            category=category,
+            category_description=category_description,
             chroma_doc_name=chroma_doc_name,
             owner_id=owner_id,
             guest_session_id=guest_session_id,
             status=status,
         )
         self._db.add(doc)
+        self._db.commit()
+        self._db.refresh(doc)
+        return doc
+
+    def update_category(
+        self,
+        doc_id: int,
+        *,
+        category: str,
+        category_description: str | None = None,
+    ) -> Document | None:
+        doc = self.get_by_id(doc_id)
+        if not doc:
+            return None
+        doc.category = category
+        doc.category_description = category_description
         self._db.commit()
         self._db.refresh(doc)
         return doc
@@ -353,22 +373,39 @@ class ConversationRepository:
             return True
         return False
 
-    def list_documents(self, conv_id: int) -> list[Document]:
-        return (
+    def list_documents(
+        self,
+        conv_id: int,
+        *,
+        owner_id: int | None = None,
+        guest_session_id: int | None = None,
+    ) -> list[Document]:
+        q = (
             self._db.query(Document)
             .join(ConversationDocument, ConversationDocument.document_id == Document.id)
             .filter(ConversationDocument.conversation_id == conv_id)
-            .order_by(Document.created_at.desc())
-            .all()
         )
+        if owner_id is not None:
+            q = q.filter(Document.owner_id == owner_id, Document.guest_session_id.is_(None))
+        elif guest_session_id is not None:
+            q = q.filter(Document.guest_session_id == guest_session_id, Document.owner_id.is_(None))
+        return q.order_by(Document.created_at.desc()).all()
 
-    def list_document_ids(self, conv_id: int) -> list[int]:
-        rows = (
-            self._db.query(ConversationDocument.document_id)
-            .filter(ConversationDocument.conversation_id == conv_id)
-            .all()
-        )
-        return [r[0] for r in rows]
+    def list_document_ids(
+        self,
+        conv_id: int,
+        *,
+        owner_id: int | None = None,
+        guest_session_id: int | None = None,
+    ) -> list[int]:
+        q = self._db.query(ConversationDocument.document_id).join(
+            Document, ConversationDocument.document_id == Document.id
+        ).filter(ConversationDocument.conversation_id == conv_id)
+        if owner_id is not None:
+            q = q.filter(Document.owner_id == owner_id, Document.guest_session_id.is_(None))
+        elif guest_session_id is not None:
+            q = q.filter(Document.guest_session_id == guest_session_id, Document.owner_id.is_(None))
+        return [r[0] for r in q.all()]
 
     def delete(self, conv_id: int) -> bool:
         conv = self.get_by_id(conv_id)

@@ -71,7 +71,7 @@ def get_guest_free_limit() -> int:
 
 
 def get_user_free_limit() -> int:
-    return int(os.getenv("USER_FREE_REQUEST_LIMIT", "100"))
+    return int(os.getenv("USER_FREE_REQUEST_LIMIT", "50"))
 
 
 def get_user_paid_budget() -> float:

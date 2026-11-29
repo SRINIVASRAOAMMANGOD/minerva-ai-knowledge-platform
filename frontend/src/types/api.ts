@@ -31,6 +31,8 @@ export interface DocumentItem {
   content_type: string | null;
   chroma_doc_name: string;
   chunk_count: number;
+  category?: string;
+  category_description?: string | null;
   status: 'pending' | 'uploaded' | 'processing' | 'processed' | 'indexed' | 'failed' | string;
   error_message: string | null;
   created_at: string;
@@ -50,6 +52,8 @@ export interface UploadResponse {
   message: string;
   document_id: number | null;
   status: string | null;
+  category?: string;
+  category_description?: string | null;
 }
 
 export interface Conversation {
@@ -150,6 +154,9 @@ export interface UsageSummary {
     usage_usd: number | null;
     limit_usd: number | null;
     is_free_tier: boolean | null;
+    free_daily_used?: number | null;
+    free_daily_limit?: number | null;
+    free_daily_remaining?: number | null;
   } | null;
 }
 

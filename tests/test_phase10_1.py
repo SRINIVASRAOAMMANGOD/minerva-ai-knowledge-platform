@@ -279,3 +279,66 @@ class TestUsageAndQuotas:
 
         assert codes.count(200) == 2
         assert codes.count(429) == 2
+
+    def test_usage_isolation_and_no_fabricated_openrouter_data(self, make_client, monkeypatch):
+        # Anonymous rejected
+        anon = make_client()
+        assert anon.get("/usage").status_code == 401
+
+        user_a = make_client()
+        user_b = make_client()
+        guest = make_client()
+        h_a = _register(user_a, "usage_a@example.com")
+        h_b = _register(user_b, "usage_b@example.com")
+        guest.post("/guest/session")
+
+        with (
+            patch("rag.qdrant_store.embed", side_effect=_fake_embed),
+            patch(
+                "rag.chain._call_llm",
+                return_value={
+                    "content": "Ans A",
+                    "usage": {"prompt_tokens": 12, "completion_tokens": 8, "total_tokens": 20},
+                },
+            ),
+        ):
+            assert (
+                user_a.post(
+                    "/ask",
+                    json={"question": "q a", "model_id": DEFAULT_FREE_MODEL_ID},
+                    headers=h_a,
+                ).status_code
+                == 200
+            )
+
+        # User B and Guest must not see User A's usage records
+        monkeypatch.setenv("DISABLE_OPENROUTER_KEY_CHECK", "true")
+        u_a = user_a.get("/usage", headers=h_a).json()
+        u_b = user_b.get("/usage", headers=h_b).json()
+        u_g = guest.get("/usage").json()
+
+        assert u_a["actor_type"] == "user"
+        assert u_a["requests_used"] == 1
+        assert u_a["requests_remaining"] == u_a["requests_limit"] - 1
+        assert u_a["openrouter_account"] is None
+        assert len(u_a["history"]) == 1
+        assert u_a["by_model"][0]["pricing_tier"] == "free"
+
+        assert u_b["actor_type"] == "user"
+        assert u_b["requests_used"] == 0
+        assert u_b["history"] == []
+        assert u_b["openrouter_account"] is None
+
+        assert u_g["actor_type"] == "guest"
+        assert u_g["requests_used"] == 0
+        assert u_g["history"] == []
+        assert u_g["openrouter_account"] is None
+
+    def test_guest_retention_defaults_are_30m_and_5m(self):
+        from app.main import _CLEANUP_INTERVAL_SECONDS
+        from app.services.guest_service import GUEST_SESSION_TTL_MINUTES
+
+        if not os.getenv("GUEST_SESSION_TTL_MINUTES") and not os.getenv("GUEST_SESSION_EXPIRE_HOURS"):
+            assert GUEST_SESSION_TTL_MINUTES == 30
+        if not os.getenv("GUEST_CLEANUP_INTERVAL_MINUTES"):
+            assert _CLEANUP_INTERVAL_SECONDS == 300

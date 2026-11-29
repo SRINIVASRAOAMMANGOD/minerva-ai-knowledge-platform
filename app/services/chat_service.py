@@ -37,6 +37,7 @@ def ask(
     conv = None
     history: list[dict] | None = None
     document_ids: list[int] | None = None
+    document_categories: list[tuple[str, str | None]] | None = None
 
     if conversation_id is not None:
         conv_repo = ConversationRepository(db)
@@ -60,7 +61,17 @@ def ask(
                 conversation_id, limit=CONVERSATION_HISTORY_TURNS
             )
             history = [{"role": m.role, "content": m.content} for m in recent_msgs]
-            document_ids = conv_repo.list_document_ids(conversation_id)
+            attached_docs = conv_repo.list_documents(
+                conversation_id,
+                owner_id=owner_id,
+                guest_session_id=guest_session_id,
+            )
+            document_ids = [d.id for d in attached_docs]
+            if attached_docs:
+                document_categories = [
+                    (getattr(d, "category", "general"), getattr(d, "category_description", None))
+                    for d in attached_docs
+                ]
 
     is_guest = guest is not None or (user is None and guest_session_id is not None)
     requested_or_conv_model = model_id or (conv.model_id if conv else None)
@@ -82,6 +93,8 @@ def ask(
         rag_kwargs["history"] = history
     if document_ids is not None:
         rag_kwargs["document_ids"] = document_ids
+    if document_categories is not None:
+        rag_kwargs["document_categories"] = document_categories
 
     try:
         if rag_kwargs:

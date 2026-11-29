@@ -126,6 +126,8 @@ class DocumentRead(BaseModel):
     content_type: str | None = None
     chroma_doc_name: str
     chunk_count: int
+    category: str = "general"
+    category_description: str | None = None
     status: str
     error_message: str | None = None
     created_at: datetime
@@ -134,12 +136,19 @@ class DocumentRead(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class DocumentCategoryUpdate(BaseModel):
+    category: str = Field(min_length=1, max_length=64)
+    category_description: str | None = Field(default=None, max_length=500)
+
+
 class UploadResponse(BaseModel):
     filename: str
     chunks: int
     message: str
     document_id: int | None = None
     status: str | None = None
+    category: str = "general"
+    category_description: str | None = None
 
 
 # ---------------------------------------------------------------------------

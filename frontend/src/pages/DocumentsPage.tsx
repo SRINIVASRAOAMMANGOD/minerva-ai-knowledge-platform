@@ -6,6 +6,7 @@ import { chatApi } from '../api/chat';
 import { extractErrorMessage } from '../api/client';
 import { documentsApi } from '../api/documents';
 import { useAuth } from '../contexts/AuthContext';
+import { DOCUMENT_CATEGORIES } from '../utils/documentCategories';
 import { formatBytes, validateClientFile } from '../utils/fileValidation';
 
 export function DocumentsPage() {
@@ -15,6 +16,8 @@ export function DocumentsPage() {
 
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [uploadCategory, setUploadCategory] = useState('general');
+  const [uploadCategoryDesc, setUploadCategoryDesc] = useState('');
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -30,7 +33,13 @@ export function DocumentsPage() {
   });
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) => documentsApi.upload(file, setUploadProgress),
+    mutationFn: (file: File) =>
+      documentsApi.upload(
+        file,
+        setUploadProgress,
+        uploadCategory,
+        uploadCategory === 'others' ? uploadCategoryDesc.trim() : undefined,
+      ),
     onSuccess: () => {
       setUploadProgress(null);
       setError(null);
@@ -59,6 +68,24 @@ export function DocumentsPage() {
     onError: (err) => setError(extractErrorMessage(err)),
   });
 
+  const categoryMutation = useMutation({
+    mutationFn: ({
+      id,
+      category,
+      categoryDescription,
+    }: {
+      id: number;
+      category: string;
+      categoryDescription?: string | null;
+    }) => documentsApi.updateCategory(id, category, categoryDescription),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+      void queryClient.invalidateQueries({ queryKey: ['conv-docs'] });
+    },
+    onError: (err) => setError(extractErrorMessage(err)),
+  });
+
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -67,6 +94,10 @@ export function DocumentsPage() {
     const validationError = validateClientFile(file);
     if (validationError) {
       setError(validationError);
+      return;
+    }
+    if (uploadCategory === 'others' && !uploadCategoryDesc.trim()) {
+      setError('Please describe the document and its intended purpose when selecting Others.');
       return;
     }
     setError(null);
@@ -99,18 +130,48 @@ export function DocumentsPage() {
             </p>
           </div>
 
-          <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500">
-            <Upload className="h-4 w-4" />
-            <span>{uploadMutation.isPending ? 'Uploading...' : 'Upload Document'}</span>
-            <input
-              type="file"
-              accept=".pdf,.txt,.md"
-              onChange={handleFileChange}
-              disabled={uploadMutation.isPending}
-              className="hidden"
-            />
-          </label>
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Library upload category"
+              value={uploadCategory}
+              onChange={(e) => setUploadCategory(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            >
+              {DOCUMENT_CATEGORIES.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.label}
+                </option>
+              ))}
+            </select>
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500">
+              <Upload className="h-4 w-4" />
+              <span>{uploadMutation.isPending ? 'Uploading...' : 'Upload Document'}</span>
+              <input
+                type="file"
+                accept=".pdf,.txt,.md"
+                onChange={handleFileChange}
+                disabled={uploadMutation.isPending}
+                className="hidden"
+              />
+            </label>
+          </div>
         </div>
+
+        {uploadCategory === 'others' && (
+          <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
+            <label className="mb-1 block text-xs font-medium text-slate-300">
+              Describe the document and its intended purpose
+            </label>
+            <input
+              type="text"
+              value={uploadCategoryDesc}
+              onChange={(e) => setUploadCategoryDesc(e.target.value)}
+              placeholder="e.g., Personal medical lab report for extracting key values..."
+              aria-label="Library custom document purpose"
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+        )}
 
         {uploadProgress !== null && (
           <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
@@ -177,6 +238,7 @@ export function DocumentsPage() {
               <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
                 <tr>
                   <th className="px-4 py-3">Filename</th>
+                  <th className="px-4 py-3">Category</th>
                   <th className="px-4 py-3">Type</th>
                   <th className="px-4 py-3">Size</th>
                   <th className="px-4 py-3">Chunks</th>
@@ -192,6 +254,45 @@ export function DocumentsPage() {
                       <div>{doc.filename}</div>
                       {doc.error_message && (
                         <div className="text-xs text-rose-400">{doc.error_message}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-xs">
+                      <select
+                        aria-label={`Category for ${doc.filename}`}
+                        value={doc.category || 'general'}
+                        onChange={(e) => {
+                          const nextCat = e.target.value;
+                          if (nextCat === 'others') {
+                            const desc = window.prompt(
+                              'Describe the document and its intended purpose:',
+                              doc.category_description || '',
+                            );
+                            if (!desc || !desc.trim()) return;
+                            categoryMutation.mutate({
+                              id: doc.id,
+                              category: nextCat,
+                              categoryDescription: desc.trim(),
+                            });
+                          } else {
+                            categoryMutation.mutate({
+                              id: doc.id,
+                              category: nextCat,
+                              categoryDescription: null,
+                            });
+                          }
+                        }}
+                        className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                      >
+                        {DOCUMENT_CATEGORIES.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      {doc.category === 'others' && doc.category_description && (
+                        <div className="mt-1 max-w-[180px] truncate text-[11px] text-slate-400">
+                          {doc.category_description}
+                        </div>
                       )}
                     </td>
                     <td className="px-4 py-3 uppercase text-xs text-slate-400">{doc.file_type}</td>

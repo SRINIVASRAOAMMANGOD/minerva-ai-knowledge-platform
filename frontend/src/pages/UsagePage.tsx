@@ -173,10 +173,19 @@ export function UsagePage() {
             <div className="font-semibold text-slate-200">
               OpenRouter Provider Account Summary (Platform-wide, not your personal quota)
             </div>
-            <div className="mt-1">
-              Usage: ${Number(usage.openrouter_account.usage_usd ?? 0).toFixed(4)}
-              {usage.openrouter_account.limit_usd !== null &&
-                ` / Limit: $${Number(usage.openrouter_account.limit_usd).toFixed(2)}`}
+            <div className="mt-1 space-y-1">
+              <div>
+                Usage: ${Number(usage.openrouter_account.usage_usd ?? 0).toFixed(4)}
+                {usage.openrouter_account.limit_usd !== null &&
+                  ` / Limit: $${Number(usage.openrouter_account.limit_usd).toFixed(2)}`}
+              </div>
+              {usage.openrouter_account.free_daily_limit != null && (
+                <div>
+                  Free-tier daily quota: {usage.openrouter_account.free_daily_used ?? 0} /{' '}
+                  {usage.openrouter_account.free_daily_limit} used (
+                  {usage.openrouter_account.free_daily_remaining ?? 0} remaining today)
+                </div>
+              )}
             </div>
           </div>
         )}
