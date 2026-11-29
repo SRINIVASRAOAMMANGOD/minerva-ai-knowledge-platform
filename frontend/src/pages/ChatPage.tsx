@@ -1,11 +1,13 @@
-import { KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Bot, Loader2, Send, User as UserIcon } from 'lucide-react';
+import { BookOpen, Bot, Loader2, Plus, Send, User as UserIcon } from 'lucide-react';
 import { chatApi } from '../api/chat';
 import { extractErrorMessage } from '../api/client';
+import { documentsApi } from '../api/documents';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
 import type { Message } from '../types/api';
+import { validateClientFile } from '../utils/fileValidation';
 
 export function ChatPage() {
   const { conversationId } = useParams<{ conversationId?: string }>();
@@ -15,9 +17,12 @@ export function ChatPage() {
 
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [optimisticMsgs, setOptimisticMsgs] = useState<Message[]>([]);
   const bottomRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const { data: historyData, isLoading: historyLoading } = useQuery({
     queryKey: ['messages', activeConvId],
@@ -90,6 +95,42 @@ export function ChatPage() {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       void handleSend();
+    }
+  };
+
+  const handleChatUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || uploading) return;
+
+    const validationError = validateClientFile(file);
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setError(null);
+    setUploadStatus(`Uploading ${file.name}...`);
+    setUploading(true);
+    try {
+      let targetConvId = activeConvId;
+      if (!targetConvId) {
+        const created = await chatApi.createConversation(file.name);
+        targetConvId = created.id;
+        void queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        navigate(`/chat/${targetConvId}`, { replace: true });
+      }
+      const res = await documentsApi.upload(file);
+      if (res.document_id && targetConvId) {
+        await chatApi.attachDocument(targetConvId, res.document_id);
+      }
+      setUploadStatus(`Uploaded "${res.filename}" (${res.chunks} chunks).`);
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+    } catch (err) {
+      setUploadStatus(null);
+      setError(extractErrorMessage(err));
+    } finally {
+      setUploading(false);
     }
   };
 
@@ -190,7 +231,30 @@ export function ChatPage() {
 
       {/* Input Box */}
       <div className="border-t border-slate-800 bg-slate-900/60 p-4">
+        {uploadStatus && (
+          <div className="mx-auto mb-2 max-w-3xl rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
+            {uploadStatus}
+          </div>
+        )}
         <div className="mx-auto flex max-w-3xl items-end gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.txt,.md"
+            onChange={(e) => void handleChatUpload(e)}
+            className="hidden"
+            aria-label="Upload document in chat"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            disabled={uploading}
+            aria-label="Attach document"
+            title="Upload PDF, TXT, or MD"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
+          >
+            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+          </button>
           <textarea
             rows={1}
             value={input}

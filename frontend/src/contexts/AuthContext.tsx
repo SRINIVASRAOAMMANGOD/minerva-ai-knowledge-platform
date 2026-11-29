@@ -51,7 +51,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const gs = await authApi.getGuestSession();
         setGuestSession(gs);
       } catch {
-        setGuestSession(null);
+        try {
+          const newGs = await authApi.startGuestSession();
+          setGuestSession(newGs);
+        } catch {
+          setGuestSession(null);
+        }
       }
     } finally {
       setIsLoading(false);

@@ -237,7 +237,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             Document Library
           </Link>
 
-          {user && (
+          {user ? (
             <Link
               to="/profile"
               onClick={onClose}
@@ -250,6 +250,23 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
               <Settings className="h-4 w-4" />
               <span className="truncate">{user.full_name || user.email}</span>
             </Link>
+          ) : (
+            <div className="flex gap-1.5 px-1 py-1">
+              <Link
+                to="/login"
+                onClick={onClose}
+                className="flex-1 rounded-lg border border-slate-700 py-1.5 text-center text-xs font-medium text-slate-200 hover:bg-slate-800"
+              >
+                Sign In
+              </Link>
+              <Link
+                to="/register"
+                onClick={onClose}
+                className="flex-1 rounded-lg bg-sky-600/20 py-1.5 text-center text-xs font-medium text-sky-300 hover:bg-sky-600/30"
+              >
+                Register
+              </Link>
+            </div>
           )}
 
           <button

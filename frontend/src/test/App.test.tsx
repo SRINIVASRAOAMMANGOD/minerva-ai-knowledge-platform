@@ -84,9 +84,64 @@ describe('Phase 9 React Frontend', () => {
     });
   });
 
-  it('redirects unauthenticated users to login page', async () => {
+  it('opens directly to chat as a guest when unauthenticated, or redirects to login if guest init fails', async () => {
+    vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({
+      id: 99,
+      is_active: true,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+    renderApp('/chat');
+    expect(await screen.findByText('Ask anything about your documents')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Sign In' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Register' })).toBeInTheDocument();
+  });
+
+  it('redirects to login if automatic guest initialization fails', async () => {
+    vi.mocked(authApi.startGuestSession).mockRejectedValueOnce(new Error('503'));
     renderApp('/chat');
     expect(await screen.findByText('Sign in to DevDocs RAG')).toBeInTheDocument();
+  });
+
+  it('uploads and attaches a document through the chat plus button', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({
+      id: 100,
+      is_active: true,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.createConversation).mockResolvedValueOnce({
+      id: 77,
+      owner_id: null,
+      guest_session_id: 100,
+      title: 'guide.md',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(documentsApi.upload).mockResolvedValueOnce({
+      filename: 'guide.md',
+      chunks: 2,
+      message: 'indexed',
+      document_id: 12,
+      status: 'processed',
+    });
+    vi.mocked(chatApi.attachDocument).mockResolvedValueOnce(undefined);
+    vi.mocked(chatApi.getHistory).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 100,
+      offset: 0,
+    });
+
+    renderApp('/chat');
+    await screen.findByLabelText('Attach document');
+    const fileInput = screen.getByLabelText('Upload document in chat') as HTMLInputElement;
+    const file = new File(['# Guide'], 'guide.md', { type: 'text/markdown' });
+    await user.upload(fileInput, file);
+
+    expect(await screen.findByText('Uploaded "guide.md" (2 chunks).')).toBeInTheDocument();
+    expect(chatApi.attachDocument).toHaveBeenCalledWith(77, 12);
   });
 
   it('handles login flow and displays error on invalid credentials', async () => {
@@ -149,7 +204,7 @@ describe('Phase 9 React Frontend', () => {
 
   it('initializes guest session and allows sending a message with source citations', async () => {
     const user = userEvent.setup();
-    vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({
+    vi.mocked(authApi.startGuestSession).mockResolvedValue({
       id: 10,
       is_active: true,
       expires_at: new Date(Date.now() + 3600_000).toISOString(),
