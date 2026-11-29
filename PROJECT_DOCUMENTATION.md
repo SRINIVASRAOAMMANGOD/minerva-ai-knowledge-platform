@@ -231,7 +231,8 @@ See `.env.example` and `frontend/.env.example` for all supported variables (`OPE
 
 ## 21. GitHub Actions and Infrastructure Monitoring
 
-- `.github/workflows/qdrant-health-check.yml`: Daily read-only check (`GET /collections` and `GET /collections/developer_docs`) using `QDRANT_URL` and `QDRANT_API_KEY` secrets to monitor cluster health/schema and keep the Qdrant Free Tier cluster active.
+- `.github/workflows/qdrant-health-check.yml`: Daily read-only check (`GET /collections` and `GET /collections/developer_docs`) using `QDRANT_URL` and `QDRANT_API_KEY` secrets to monitor cluster health and schema.
+- **Keep-Alive & Inactivity Monitoring:** See [`docs/INFRASTRUCTURE_KEEPALIVE.md`](docs/INFRASTRUCTURE_KEEPALIVE.md) for the Qdrant Cloud Free Tier inactivity policy, the dedicated private `qdrant-keepalive` monitoring repository (`SRINIVASRAOAMMANGOD/qdrant-keepalive`), API key rotation, and cluster reactivation procedures.
 
 ---
 

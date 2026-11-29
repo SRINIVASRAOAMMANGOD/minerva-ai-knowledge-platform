@@ -141,3 +141,5 @@ python -m evaluation.p10_live_verify
 ## Documentation
 
 For complete architecture, database schema, security rules, API endpoints, and Phase 1–10.2 implementation history, see **[PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md)** and **[structure.txt](structure.txt)**.
+
+For Qdrant Cloud Free Tier monitoring, keep-alive automation (`qdrant-keepalive`), and cluster reactivation instructions, see **[docs/INFRASTRUCTURE_KEEPALIVE.md](docs/INFRASTRUCTURE_KEEPALIVE.md)**.
