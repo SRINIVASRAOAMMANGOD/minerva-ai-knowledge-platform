@@ -45,7 +45,17 @@ export function ChatPage() {
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   const [uploadCategory, setUploadCategory] = useState<string>('general');
   const [uploadCategoryDesc, setUploadCategoryDesc] = useState<string>('');
-  const [failedUploadFile, setFailedUploadFile] = useState<File | null>(null);
+  const [uploadQueue, setUploadQueue] = useState<
+    Array<{
+      id: string;
+      file: File;
+      category: string;
+      categoryDescription?: string;
+      status: 'uploading' | 'completed' | 'failed';
+      label: string;
+      error?: string;
+    }>
+  >([]);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -234,78 +244,173 @@ export function ChatPage() {
     }
   };
 
-  const processChatFileUpload = async (file: File) => {
-    if (uploading) return;
-    const validationError = validateClientFile(file);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    if (uploadCategory === 'others' && !uploadCategoryDesc.trim()) {
-      setError('Please describe the document and its intended purpose when selecting Others.');
-      return;
-    }
-
-    setError(null);
-    setFailedUploadFile(null);
-    const uploadId =
-      typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random()}`;
-    setUploadStatus(`Uploading document: ${file.name}...`);
-    setUploading(true);
+  const processSingleChatUpload = async (
+    itemId: string,
+    file: File,
+    category: string,
+    categoryDesc: string | undefined,
+    convIdRef: { current: number | null },
+  ) => {
+    setUploadQueue((prev) =>
+      prev.map((q) =>
+        q.id === itemId
+          ? { ...q, status: 'uploading', label: `Uploading document: ${file.name}...`, error: undefined }
+          : q,
+      ),
+    );
 
     const poller = window.setInterval(() => {
       void documentsApi
-        .getUploadStatus(uploadId)
+        .getUploadStatus(itemId)
         .then((st) => {
           if (st?.label) {
-            setUploadStatus(`${st.label}: ${file.name}`);
+            setUploadQueue((prev) =>
+              prev.map((q) => (q.id === itemId ? { ...q, label: `${st.label}: ${file.name}` } : q)),
+            );
           }
         })
         .catch(() => {});
     }, 400);
 
     try {
-      let targetConvId = activeConvId;
-      if (!targetConvId) {
+      if (!convIdRef.current) {
         const created = await chatApi.createConversation(
           file.name,
           selectedModelId || undefined,
         );
-        targetConvId = created.id;
+        convIdRef.current = created.id;
         void queryClient.invalidateQueries({ queryKey: ['conversations'] });
-        navigate(`/chat/${targetConvId}`, { replace: true });
+        navigate(`/chat/${created.id}`, { replace: true });
       }
       const res = await documentsApi.upload(
         file,
         undefined,
-        uploadCategory,
-        uploadCategory === 'others' ? uploadCategoryDesc.trim() : undefined,
-        uploadId,
+        category,
+        categoryDesc,
+        itemId,
       );
-      if (res.document_id && targetConvId) {
-        await chatApi.attachDocument(targetConvId, res.document_id);
-        await queryClient.invalidateQueries({ queryKey: ['conv-docs', targetConvId] });
+      if (res.document_id && convIdRef.current) {
+        await chatApi.attachDocument(convIdRef.current, res.document_id);
+        await queryClient.invalidateQueries({ queryKey: ['conv-docs', convIdRef.current] });
       }
-      setUploadStatus(`Completed: "${res.filename}" (${res.chunks} chunks indexed).`);
+      const doneText = `Completed: "${res.filename}" (${res.chunks} chunks indexed).`;
+      setUploadQueue((prev) =>
+        prev.map((q) => (q.id === itemId ? { ...q, status: 'completed', label: doneText } : q)),
+      );
+      setUploadStatus(doneText);
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
     } catch (err) {
-      setUploadStatus(null);
-      setFailedUploadFile(file);
-      setError(extractErrorMessage(err));
+      const msg = extractErrorMessage(err);
+      setUploadQueue((prev) =>
+        prev.map((q) =>
+          q.id === itemId ? { ...q, status: 'failed', label: `Failed: ${file.name}`, error: msg } : q,
+        ),
+      );
+      setError(msg);
     } finally {
       window.clearInterval(poller);
-      setUploading(false);
     }
   };
 
   const handleChatUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
     setMenuOpen(false);
-    if (!file) return;
-    await processChatFileUpload(file);
+    if (files.length === 0 || uploading) return;
+
+    if (uploadCategory === 'others' && !uploadCategoryDesc.trim()) {
+      setError('Please describe the document and its intended purpose when selecting Others.');
+      return;
+    }
+
+    const cat = uploadCategory;
+    const catDesc = cat === 'others' ? uploadCategoryDesc.trim() : undefined;
+    const existingKeys = new Set(
+      uploadQueue.map((q) => `${q.file.name}:${q.file.size}:${q.file.lastModified}`),
+    );
+    const validItems: Array<{
+      id: string;
+      file: File;
+      category: string;
+      categoryDescription?: string;
+      status: 'uploading' | 'completed' | 'failed';
+      label: string;
+      error?: string;
+    }> = [];
+
+    for (const file of files) {
+      const key = `${file.name}:${file.size}:${file.lastModified}`;
+      if (existingKeys.has(key)) continue;
+      existingKeys.add(key);
+
+      const validationError = validateClientFile(file);
+      const id =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
+      if (validationError) {
+        validItems.push({
+          id,
+          file,
+          category: cat,
+          categoryDescription: catDesc,
+          status: 'failed',
+          label: `Failed: ${file.name}`,
+          error: validationError,
+        });
+        setError(validationError);
+      } else {
+        validItems.push({
+          id,
+          file,
+          category: cat,
+          categoryDescription: catDesc,
+          status: 'uploading',
+          label: `Uploading document: ${file.name}...`,
+        });
+      }
+    }
+
+    if (validItems.length === 0) return;
+    setError(null);
+    setUploadStatus(null);
+    setUploadQueue((prev) => [...prev, ...validItems]);
+    setUploading(true);
+
+    const convIdRef = { current: activeConvId };
+    try {
+      for (const item of validItems) {
+        if (item.status === 'failed') continue;
+        await processSingleChatUpload(
+          item.id,
+          item.file,
+          item.category,
+          item.categoryDescription,
+          convIdRef,
+        );
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleRetryQueueItem = async (itemId: string) => {
+    const item = uploadQueue.find((q) => q.id === itemId);
+    if (!item || uploading) return;
+    setError(null);
+    setUploading(true);
+    const convIdRef = { current: activeConvId };
+    try {
+      await processSingleChatUpload(
+        item.id,
+        item.file,
+        item.category,
+        item.categoryDescription,
+        convIdRef,
+      );
+    } finally {
+      setUploading(false);
+    }
   };
 
   const handleAttachFromLibrary = async (doc: DocumentItem) => {
@@ -356,22 +461,62 @@ export function ChatPage() {
       {error && (
         <div
           role="alert"
-          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200 backdrop-blur-md"
+          className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200 backdrop-blur-md"
         >
-          <span>{error}</span>
-          {failedUploadFile && (
-            <button
-              type="button"
-              onClick={() => void processChatFileUpload(failedUploadFile)}
-              className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-100 transition hover:bg-rose-500/30"
-            >
-              Retry upload
-            </button>
-          )}
+          {error}
         </div>
       )}
 
-      {uploadStatus && (
+      {uploadQueue.length > 0 && (
+        <div className="space-y-1.5">
+          {uploadQueue.map((item) => (
+            <div
+              key={item.id}
+              className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs backdrop-blur-md ${
+                item.status === 'failed'
+                  ? 'border-rose-500/30 bg-rose-500/10 text-rose-200'
+                  : item.status === 'completed'
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                    : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-200'
+              }`}
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                {item.status === 'uploading' && (
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-400" />
+                )}
+                <span className="truncate">{item.label}</span>
+                {item.error && (
+                  <span className="truncate text-[11px] text-rose-300">({item.error})</span>
+                )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
+                {item.status === 'failed' && (
+                  <button
+                    type="button"
+                    aria-label={`Retry upload ${item.file.name}`}
+                    onClick={() => void handleRetryQueueItem(item.id)}
+                    className="rounded-lg border border-rose-400/40 bg-rose-500/20 px-2 py-0.5 text-[11px] font-medium text-rose-100 hover:bg-rose-500/30"
+                  >
+                    Retry
+                  </button>
+                )}
+                <button
+                  type="button"
+                  aria-label={`Dismiss upload ${item.file.name}`}
+                  onClick={() =>
+                    setUploadQueue((prev) => prev.filter((q) => q.id !== item.id))
+                  }
+                  className="rounded-full p-0.5 text-zinc-400 hover:bg-zinc-800 hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {uploadStatus && uploadQueue.length === 0 && (
         <div className="flex items-center gap-2 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200 backdrop-blur-md">
           {uploading && <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />}
           <span>{uploadStatus}</span>
@@ -408,6 +553,7 @@ export function ChatPage() {
         <input
           ref={fileInputRef}
           type="file"
+          multiple
           accept=".pdf,.txt,.md"
           onChange={(e) => void handleChatUpload(e)}
           className="hidden"

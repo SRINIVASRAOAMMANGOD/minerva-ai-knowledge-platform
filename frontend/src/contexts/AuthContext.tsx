@@ -51,6 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       setUser(null);
       queryClient.clear();
+      sessionStorage.removeItem('last_chat_path');
       try {
         // Every full page refresh for a guest starts a fresh isolated guest session
         const newGs = await authApi.startGuestSession();

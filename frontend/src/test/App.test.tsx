@@ -685,4 +685,104 @@ describe('Phase 9 React Frontend', () => {
     await user.click(screen.getByLabelText('Message input'));
     expect(screen.queryByRole('button', { name: 'Upload from device' })).not.toBeInTheDocument();
   });
+
+  it('supports multi-file upload with partial failure retry without re-uploading succeeded files', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValueOnce({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+    });
+    vi.mocked(chatApi.createConversation).mockResolvedValueOnce({
+      id: 95,
+      owner_id: 1,
+      guest_session_id: null,
+      title: 'a.txt',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(documentsApi.upload)
+      .mockResolvedValueOnce({
+        filename: 'a.txt',
+        chunks: 1,
+        message: 'indexed',
+        document_id: 101,
+        status: 'processed',
+      })
+      .mockRejectedValueOnce(new Error('Network timeout'))
+      .mockResolvedValueOnce({
+        filename: 'b.txt',
+        chunks: 2,
+        message: 'indexed',
+        document_id: 102,
+        status: 'processed',
+      });
+
+    renderApp('/chat');
+
+    const fileInput = (await screen.findByLabelText('Upload document in chat')) as HTMLInputElement;
+    const f1 = new File(['alpha'], 'a.txt', { type: 'text/plain' });
+    const f2 = new File(['beta'], 'b.txt', { type: 'text/plain' });
+    await user.upload(fileInput, [f1, f2]);
+
+    expect(await screen.findByText('Completed: "a.txt" (1 chunks indexed).')).toBeInTheDocument();
+    const retryBtn = await screen.findByRole('button', { name: 'Retry upload b.txt' });
+    expect(documentsApi.upload).toHaveBeenCalledTimes(2);
+
+    await user.click(retryBtn);
+    expect(await screen.findByText('Completed: "b.txt" (2 chunks indexed).')).toBeInTheDocument();
+    expect(documentsApi.upload).toHaveBeenCalledTimes(3);
+  });
+
+  it('supports Back to Chat navigation from Profile & Settings', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValueOnce({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+    });
+    vi.mocked(chatApi.getConversation).mockResolvedValue({
+      id: 16,
+      owner_id: 1,
+      guest_session_id: null,
+      title: 'Saved Chat',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.getHistory).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(chatApi.listConversationDocuments).mockResolvedValue([]);
+
+    renderApp('/chat/16');
+
+    const profileLink = (await screen.findAllByRole('link', { name: /Alice/i }))[0];
+    await user.click(profileLink);
+    expect(await screen.findByText('Profile & Settings')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Go back' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('link', { name: /Back to Chat/i }));
+    await waitFor(() => expect(chatApi.getConversation).toHaveBeenCalledWith(16));
+  });
 });

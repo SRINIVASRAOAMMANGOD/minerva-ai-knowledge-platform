@@ -1,13 +1,34 @@
-import { useState } from 'react';
-import { Link, Outlet } from 'react-router-dom';
-import { Menu, PanelLeftClose, PanelLeftOpen, Sparkles, User as UserIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ArrowLeft, Menu, PanelLeftClose, PanelLeftOpen, User as UserIcon } from 'lucide-react';
+import { BrandLogo } from '../components/BrandLogo';
 import { Sidebar } from '../components/Sidebar';
 import { useAuth } from '../contexts/AuthContext';
 
 export function AppLayout() {
   const { user, isGuest } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
+
+  const isChatRoute = location.pathname === '/chat' || location.pathname.startsWith('/chat/');
+
+  useEffect(() => {
+    if (isChatRoute) {
+      sessionStorage.setItem('last_chat_path', location.pathname);
+    }
+  }, [isChatRoute, location.pathname]);
+
+  const lastChatPath = sessionStorage.getItem('last_chat_path') || '/chat';
+
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate(lastChatPath);
+    }
+  };
 
   return (
     <div className="flex h-screen overflow-hidden bg-zinc-950 text-zinc-100">
@@ -41,12 +62,24 @@ export function AppLayout() {
                 <PanelLeftClose className="h-4 w-4" />
               )}
             </button>
-            <Link to="/chat" className="flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-100">
-              <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-sm">
-                <Sparkles className="h-3.5 w-3.5" />
-              </span>
+            <Link
+              to={lastChatPath}
+              className="flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-100"
+            >
+              <BrandLogo size={24} />
               <span>DevDocs RAG</span>
             </Link>
+            {!isChatRoute && (
+              <button
+                type="button"
+                onClick={handleBack}
+                aria-label="Go back"
+                className="ml-2 inline-flex items-center gap-1 rounded-full border border-white/[0.08] bg-zinc-900/80 px-2.5 py-1 text-xs font-medium text-zinc-300 transition hover:border-white/[0.16] hover:text-white"
+              >
+                <ArrowLeft className="h-3 w-3" />
+                Back
+              </button>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -55,7 +88,7 @@ export function AppLayout() {
                 to="/profile"
                 className="flex items-center gap-2 rounded-full border border-white/[0.08] bg-zinc-900/80 px-2.5 py-1 text-xs text-zinc-300 transition hover:border-white/[0.16] hover:text-white"
               >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500/20 text-[10px] font-semibold text-indigo-300">
+                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-zinc-800 text-[10px] font-semibold text-zinc-200">
                   {(user.full_name || user.email).slice(0, 1).toUpperCase()}
                 </span>
                 <span className="hidden max-w-[140px] truncate sm:inline">

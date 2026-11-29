@@ -1,7 +1,7 @@
 import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Sparkles } from 'lucide-react';
 import { extractErrorMessage } from '../api/client';
+import { BrandLogo } from '../components/BrandLogo';
 import { useAuth } from '../contexts/AuthContext';
 
 export function LoginPage() {
@@ -46,9 +46,7 @@ export function LoginPage() {
     <div className="ambient-mesh flex min-h-screen items-center justify-center bg-zinc-950 px-4">
       <div className="w-full max-w-md rounded-3xl border border-white/[0.1] bg-zinc-900/90 p-8 shadow-2xl backdrop-blur-xl">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-sm">
-            <Sparkles className="h-5 w-5" />
-          </div>
+          <BrandLogo size={40} />
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-white">Sign in to DevDocs RAG</h1>
             <p className="text-xs text-zinc-400">Access your documents and conversations</p>

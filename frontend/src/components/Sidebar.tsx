@@ -11,10 +11,10 @@ import {
   Plus,
   Search,
   Settings,
-  Sparkles,
   Trash2,
   X,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 import { chatApi } from '../api/chat';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -94,9 +94,7 @@ export function Sidebar({ isOpen, collapsed = false, onClose }: SidebarProps) {
         {/* Mobile Header */}
         <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 lg:hidden">
           <Link to="/chat" className="flex items-center gap-2.5" onClick={onClose}>
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white">
-              <Sparkles className="h-3.5 w-3.5" />
-            </span>
+            <BrandLogo size={26} />
             <span className="text-sm font-semibold text-zinc-100">DevDocs RAG</span>
           </Link>
           <button

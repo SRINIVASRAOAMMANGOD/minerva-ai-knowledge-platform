@@ -110,22 +110,24 @@ export function DocumentsPage() {
     onError: (err) => setError(extractErrorMessage(err)),
   });
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
 
-    const validationError = validateClientFile(file);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
     if (uploadCategory === 'others' && !uploadCategoryDesc.trim()) {
       setError('Please describe the document and its intended purpose when selecting Others.');
       return;
     }
     setError(null);
-    uploadMutation.mutate(file);
+    for (const file of files) {
+      const validationError = validateClientFile(file);
+      if (validationError) {
+        setError(validationError);
+        continue;
+      }
+      await uploadMutation.mutateAsync(file).catch(() => {});
+    }
   };
 
   const handleAttachToNewChat = async (docId: number, filename: string) => {
@@ -172,8 +174,9 @@ export function DocumentsPage() {
               <span>{uploadMutation.isPending ? 'Uploading...' : 'Upload Document'}</span>
               <input
                 type="file"
+                multiple
                 accept=".pdf,.txt,.md"
-                onChange={handleFileChange}
+                onChange={(e) => void handleFileChange(e)}
                 disabled={uploadMutation.isPending}
                 className="hidden"
               />

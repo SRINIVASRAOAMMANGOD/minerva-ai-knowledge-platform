@@ -1,4 +1,6 @@
 import { FormEvent, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowLeft } from 'lucide-react';
 import { authApi } from '../api/auth';
 import { extractErrorMessage } from '../api/client';
 import { useAuth } from '../contexts/AuthContext';
@@ -12,6 +14,7 @@ export function ProfilePage() {
   const [saving, setSaving] = useState(false);
 
   if (!user) return null;
+  const lastChatPath = sessionStorage.getItem('last_chat_path') || '/chat';
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -35,10 +38,21 @@ export function ProfilePage() {
   return (
     <div className="h-full overflow-y-auto bg-zinc-950 p-6 lg:p-8">
       <div className="mx-auto max-w-lg rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-6">
-        <h1 className="text-xl font-semibold tracking-tight text-white">Profile &amp; Settings</h1>
-        <p className="mt-1 text-xs text-zinc-400">
-          Member since {new Date(user.created_at).toLocaleDateString()}
-        </p>
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h1 className="text-xl font-semibold tracking-tight text-white">Profile &amp; Settings</h1>
+            <p className="mt-1 text-xs text-zinc-400">
+              Member since {new Date(user.created_at).toLocaleDateString()}
+            </p>
+          </div>
+          <Link
+            to={lastChatPath}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/[0.08] bg-zinc-950/70 px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-white/[0.16] hover:text-white"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to Chat
+          </Link>
+        </div>
 
         {message && (
           <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
