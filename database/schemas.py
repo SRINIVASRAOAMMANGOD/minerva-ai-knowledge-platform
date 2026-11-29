@@ -148,10 +148,12 @@ class UploadResponse(BaseModel):
 class ConversationCreate(BaseModel):
     title: str = Field(default="New Conversation", min_length=1, max_length=512)
     owner_id: int | None = None
+    model_id: str | None = Field(default=None, max_length=128)
 
 
 class ConversationUpdate(BaseModel):
-    title: str = Field(..., min_length=1, max_length=512)
+    title: str | None = Field(default=None, min_length=1, max_length=512)
+    model_id: str | None = Field(default=None, max_length=128)
 
 
 class ConversationRead(BaseModel):
@@ -159,6 +161,7 @@ class ConversationRead(BaseModel):
     owner_id: int | None
     guest_session_id: int | None = None
     title: str
+    model_id: str | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -186,6 +189,7 @@ class MessageRead(BaseModel):
     role: str
     content: str
     sources: list[str] = Field(default_factory=list)
+    model_id: str | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -212,12 +216,14 @@ class QuestionRequest(BaseModel):
     question: str = Field(..., min_length=1, max_length=4000)
     conversation_id: int | None = None
     request_id: str | None = Field(default=None, max_length=128)
+    model_id: str | None = Field(default=None, max_length=128)
 
 
 class AnswerResponse(BaseModel):
     answer: str
     sources: list[str]
     conversation_id: int | None = None
+    model_id: str | None = None
 
 
 # ---------------------------------------------------------------------------

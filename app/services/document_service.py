@@ -23,7 +23,13 @@ from app.services.storage_service import (
 from database.models import Document
 from database.repositories import DocumentRepository
 from rag.documents import clean_text, save_and_load, split_text
-from rag.qdrant_store import _doc_name, add_documents, delete_document_chunks
+from rag.qdrant_store import (
+    VectorStoreError,
+    _doc_name,
+    add_documents,
+    delete_document_chunks,
+    get_qdrant_store,
+)
 
 logger = logging.getLogger(__name__)
 MAX_UPLOAD_SIZE_BYTES: int = int(os.getenv("MAX_UPLOAD_SIZE_MB", "10")) * 1024 * 1024
@@ -290,12 +296,30 @@ def read_document_bytes(doc: Document) -> bytes:
 
 
 def delete_document_and_vectors(doc: Document, db: Session) -> None:
-    """Remove a document's ChromaDB chunks, stored file, and DB record."""
-    delete_document_chunks(doc.chroma_doc_name)
-    if doc.storage_key:
-        get_storage_backend().delete(doc.storage_key)
-    else:
-        file_path = Path(doc.storage_path)
-        if file_path.exists() and file_path.is_file():
-            file_path.unlink(missing_ok=True)
-    DocumentRepository(db).delete(doc.id)
+    """
+    Remove a document's Qdrant vectors, stored file, and DB record (cascading
+    conversation associations). On external failure, marks status='failed' so
+    deletion can be safely retried without leaving misleading state.
+    """
+    repo = DocumentRepository(db)
+    try:
+        delete_document_chunks(doc.chroma_doc_name)
+        try:
+            get_qdrant_store().delete_by_document_id(doc.id)
+        except VectorStoreError:
+            raise
+        except Exception:
+            pass
+
+        if doc.storage_key:
+            get_storage_backend().delete(doc.storage_key)
+        else:
+            file_path = Path(doc.storage_path)
+            if file_path.exists() and file_path.is_file():
+                file_path.unlink(missing_ok=True)
+    except Exception as exc:
+        repo.mark_failed(doc.id, "Partial deletion failed; please retry delete.")
+        logger.error("Partial deletion failure for doc id=%d: %s", doc.id, type(exc).__name__)
+        raise
+
+    repo.delete(doc.id)

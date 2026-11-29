@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BarChart3,
   Check,
   FileText,
   LogOut,
@@ -235,6 +236,19 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           >
             <FileText className="h-4 w-4" />
             Document Library
+          </Link>
+
+          <Link
+            to="/usage"
+            onClick={onClose}
+            className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+              location.pathname === '/usage'
+                ? 'bg-slate-800 text-sky-300'
+                : 'text-slate-300 hover:bg-slate-800/60'
+            }`}
+          >
+            <BarChart3 className="h-4 w-4" />
+            Usage &amp; Quotas
           </Link>
 
           {user ? (

@@ -16,6 +16,7 @@ The project was built to learn and understand the complete RAG pipeline through 
 * Semantic search retrieval + hybrid lexical/vector reranking & deduplication
 * Bounded context construction & grounded LLM question answering via OpenRouter
 * Conversation-aware RAG, paginated message/document history, and conversation-document associations
+* Approved OpenRouter model selection per conversation, atomic quota enforcement, and Usage Dashboard (`/usage`)
 * Source citations
 * Duplicate document prevention
 * Retrieval debugging

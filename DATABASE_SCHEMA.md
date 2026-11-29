@@ -75,7 +75,22 @@ Defined in `database/models.py` and managed via Alembic (`alembic/versions/5f0ab
 | `request_id` | `String(128)` | `NULLABLE, INDEX` | Idempotency key for safe retries |
 | `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow` | Creation timestamp |
 
-### 5. `conversation_documents`
+### 6. `usage_records`
+| Column | Type | Constraints / Default | Description |
+|---|---|---|---|
+| `id` | `Integer` | `PK, autoincrement` | Usage record ID |
+| `owner_id` | `Integer` | `FK -> users.id (ON DELETE CASCADE), NULLABLE, INDEX` | Registered user ID |
+| `guest_session_id` | `Integer` | `FK -> guest_sessions.id (ON DELETE CASCADE), NULLABLE, INDEX` | Guest session ID |
+| `model_id` | `String(128)` | `NOT NULL, INDEX` | Approved OpenRouter model ID |
+| `pricing_tier` | `String(32)` | `NOT NULL` | `free` or `paid` |
+| `input_tokens`, `output_tokens`, `total_tokens` | `Integer` | `NOT NULL, default=0` | Token counts |
+| `estimated_cost` | `Float` | `NOT NULL, default=0.0` | Provider-reported or locally estimated USD cost |
+| `cost_source` | `String(32)` | `NOT NULL, default='estimated'` | `provider` or `estimated` |
+| `status` | `String(32)` | `NOT NULL` | `success` or `failed` |
+| `error_code` | `String(64)` | `NULLABLE` | Sanitized provider error code |
+| `created_at` | `DateTime(tz)` | `NOT NULL, default=utcnow, INDEX` | Timestamp |
+
+### 7. `conversation_documents`
 | Column | Type | Constraints / Default | Description |
 |---|---|---|---|
 | `id` | `Integer` | `PK, autoincrement` | Association ID |

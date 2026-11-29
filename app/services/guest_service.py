@@ -19,7 +19,11 @@ from database.repositories import GuestSessionRepository
 logger = logging.getLogger(__name__)
 
 GUEST_COOKIE_NAME: str = os.getenv("GUEST_COOKIE_NAME", "guest_session_id")
-GUEST_SESSION_EXPIRE_HOURS: int = int(os.getenv("GUEST_SESSION_EXPIRE_HOURS", "24"))
+_LEGACY_HOURS = os.getenv("GUEST_SESSION_EXPIRE_HOURS")
+GUEST_SESSION_TTL_MINUTES: int = int(
+    os.getenv("GUEST_SESSION_TTL_MINUTES")
+    or (str(int(_LEGACY_HOURS) * 60) if _LEGACY_HOURS else "60")
+)
 GUEST_COOKIE_SECURE: bool = os.getenv("GUEST_COOKIE_SECURE", "false").lower() == "true"
 GUEST_UPLOAD_ROOT: Path = Path("data") / "guest_uploads"
 
@@ -46,7 +50,7 @@ def create_guest_session(db: Session) -> tuple[GuestSession, str]:
     """
     raw_token = secrets.token_urlsafe(32)
     token_hash = hash_session_token(raw_token)
-    expires_at = datetime.now(timezone.utc) + timedelta(hours=GUEST_SESSION_EXPIRE_HOURS)
+    expires_at = datetime.now(timezone.utc) + timedelta(minutes=GUEST_SESSION_TTL_MINUTES)
     session = GuestSessionRepository(db).create(token_hash=token_hash, expires_at=expires_at)
     return session, raw_token
 

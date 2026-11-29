@@ -8,6 +8,7 @@ import { AppRoutes } from '../App';
 import { authApi } from '../api/auth';
 import { chatApi } from '../api/chat';
 import { documentsApi } from '../api/documents';
+import { modelsUsageApi } from '../api/modelsUsage';
 
 vi.mock('../api/auth', () => ({
   authApi: {
@@ -26,13 +27,22 @@ vi.mock('../api/chat', () => ({
   chatApi: {
     listConversations: vi.fn(),
     createConversation: vi.fn(),
+    getConversation: vi.fn(),
     renameConversation: vi.fn(),
+    updateConversationModel: vi.fn(),
     deleteConversation: vi.fn(),
     getHistory: vi.fn(),
     ask: vi.fn(),
     listConversationDocuments: vi.fn(),
     attachDocument: vi.fn(),
     detachDocument: vi.fn(),
+  },
+}));
+
+vi.mock('../api/modelsUsage', () => ({
+  modelsUsageApi: {
+    getModels: vi.fn(),
+    getUsage: vi.fn(),
   },
 }));
 
@@ -81,6 +91,36 @@ describe('Phase 9 React Frontend', () => {
       total: 0,
       limit: 50,
       offset: 0,
+    });
+    vi.mocked(chatApi.listConversationDocuments).mockResolvedValue([]);
+    vi.mocked(modelsUsageApi.getModels).mockResolvedValue({
+      default_model_id: 'nvidia/nemotron-3.5-lightning:free',
+      models: [
+        {
+          id: 'nvidia/nemotron-3.5-lightning:free',
+          display_name: 'NVIDIA Nemotron 3.5 Lightning (Free)',
+          description: 'Free model',
+          category: 'free',
+          is_free: true,
+          enabled: true,
+          eligible: true,
+          input_price_per_1m: 0,
+          output_price_per_1m: 0,
+        },
+      ],
+    });
+    vi.mocked(modelsUsageApi.getUsage).mockResolvedValue({
+      actor_type: 'guest',
+      requests_used: 1,
+      requests_limit: 20,
+      requests_remaining: 19,
+      paid_spend_usd: 0,
+      paid_budget_usd: 0,
+      total_tokens: 150,
+      by_model: [],
+      history: [],
+      reset_at: null,
+      openrouter_account: null,
     });
   });
 
@@ -325,5 +365,62 @@ describe('Phase 9 React Frontend', () => {
     const openBtn = await screen.findByRole('button', { name: 'Open navigation' });
     await user.click(openBtn);
     expect(screen.getByRole('button', { name: 'Close navigation' })).toBeInTheDocument();
+  });
+
+  it('renders model selector, attachment menu with library picker, and usage dashboard', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(documentsApi.listLibrary).mockResolvedValue({
+      items: [
+        {
+          id: 42,
+          owner_id: 1,
+          guest_session_id: null,
+          filename: 'library_doc.md',
+          file_type: 'md',
+          file_size: 512,
+          content_type: 'text/markdown',
+          chroma_doc_name: 'user_1::lib',
+          chunk_count: 2,
+          status: 'processed',
+          error_message: null,
+          created_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        },
+      ],
+      total: 1,
+      limit: 50,
+      offset: 0,
+    });
+    vi.mocked(chatApi.createConversation).mockResolvedValueOnce({
+      id: 88,
+      owner_id: 1,
+      guest_session_id: null,
+      title: 'library_doc.md',
+      model_id: 'nvidia/nemotron-3.5-lightning:free',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+
+    renderApp('/chat');
+    expect(await screen.findByLabelText('Select model')).toBeInTheDocument();
+
+    // Open + attachment menu -> Choose from Document Library -> Attach
+    await user.click(screen.getByRole('button', { name: 'Attach document' }));
+    await user.click(await screen.findByRole('button', { name: 'Choose from Document Library' }));
+    expect(await screen.findByText('library_doc.md')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Attach' }));
+    await waitFor(() => expect(chatApi.attachDocument).toHaveBeenCalledWith(88, 42));
+
+    // Navigate to Usage & Quotas dashboard
+    await user.click(screen.getByRole('link', { name: /Usage & Quotas/i }));
+    expect(await screen.findByText('1 / 20')).toBeInTheDocument();
   });
 });

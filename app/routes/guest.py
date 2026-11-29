@@ -11,7 +11,7 @@ from app.services.cleanup_service import cleanup_guest_session_data
 from app.services.guest_service import (
     GUEST_COOKIE_NAME,
     GUEST_COOKIE_SECURE,
-    GUEST_SESSION_EXPIRE_HOURS,
+    GUEST_SESSION_TTL_MINUTES,
     create_guest_session,
 )
 from database.engine import get_db
@@ -34,7 +34,7 @@ def start_guest_session(response: Response, db: Session = Depends(get_db)):
         httponly=True,
         secure=GUEST_COOKIE_SECURE,
         samesite="lax",
-        max_age=GUEST_SESSION_EXPIRE_HOURS * 3600,
+        max_age=GUEST_SESSION_TTL_MINUTES * 60,
     )
     return session
 

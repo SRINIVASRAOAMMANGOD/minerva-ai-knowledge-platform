@@ -27,6 +27,7 @@ def _ensure_guest_session(force_refresh: bool = False) -> requests.Session:
         resp = sess.post(f"{API_URL}/guest/session", timeout=30)
         resp.raise_for_status()
         st.session_state["guest_initialized"] = True
+        st.session_state.pop("conv_id", None)
     return sess
 
 
@@ -37,6 +38,21 @@ def _request_with_guest_retry(method: str, path: str, **kwargs) -> requests.Resp
         sess = _ensure_guest_session(force_refresh=True)
         resp = sess.request(method, f"{API_URL}{path}", **kwargs)
     return resp
+
+
+def _ensure_guest_conversation() -> int:
+    if st.session_state.get("conv_id"):
+        return st.session_state["conv_id"]
+    resp = _request_with_guest_retry(
+        "POST",
+        "/conversations",
+        json={"title": "Streamlit Guest Chat"},
+        timeout=30,
+    )
+    resp.raise_for_status()
+    conv_id = resp.json()["id"]
+    st.session_state["conv_id"] = conv_id
+    return conv_id
 
 
 # Layout
@@ -68,6 +84,7 @@ with left:
             try:
                 progress = st.progress(0)
                 progress.progress(20)
+                conv_id = _ensure_guest_conversation()
                 response = _request_with_guest_retry(
                     "POST",
                     "/upload",
@@ -78,6 +95,12 @@ with left:
 
                 if response.status_code == 200:
                     data = response.json()
+                    if data.get("document_id"):
+                        _request_with_guest_retry(
+                            "POST",
+                            f"/conversations/{conv_id}/documents/{data['document_id']}",
+                            timeout=30,
+                        )
                     st.info(f"Indexed {data['chunks']} chunks")
                 else:
                     st.error(response.text)
@@ -94,10 +117,11 @@ with right:
 
     if st.button("Ask"):
         try:
+            conv_id = _ensure_guest_conversation()
             response = _request_with_guest_retry(
                 "POST",
                 "/ask",
-                json={"question": question},
+                json={"question": question, "conversation_id": conv_id},
                 timeout=120,
             )
 

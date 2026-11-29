@@ -34,13 +34,23 @@ _SYSTEM_PROMPT = (
 )
 
 
+class LLMProviderError(Exception):
+    """Structured error from the LLM provider with safe user-facing detail."""
+
+    def __init__(self, status_code: int, message: str, error_code: str = "provider_error") -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.message = message
+        self.error_code = error_code
+
+
 @retry(
     retry=retry_if_exception_type((requests.ConnectionError, requests.Timeout)),
     stop=stop_after_attempt(LLM_MAX_RETRIES),
     wait=wait_exponential(multiplier=1, min=1, max=8),
     reraise=True,
 )
-def _call_llm(prompt: str, model: str, api_key: str) -> str:
+def _call_llm(prompt: str, model: str, api_key: str) -> dict | str:
     """POST to OpenRouter chat completions. Retried on network errors only."""
     response = requests.post(
         OPENROUTER_URL,
@@ -54,12 +64,21 @@ def _call_llm(prompt: str, model: str, api_key: str) -> str:
         },
         timeout=LLM_TIMEOUT,
     )
+    if response.status_code == 429:
+        raise LLMProviderError(429, "Selected model is rate-limited. Please wait or switch models.", "rate_limit")
+    if response.status_code == 402:
+        raise LLMProviderError(402, "Provider credits exhausted for this model.", "insufficient_credits")
+    if response.status_code == 400:
+        raise LLMProviderError(400, "Request rejected by model provider (e.g. context length exceeded).", "context_length")
     response.raise_for_status()
+
     data = response.json()
     try:
-        return data["choices"][0]["message"]["content"]
+        content = data["choices"][0]["message"]["content"]
     except (KeyError, IndexError, TypeError) as exc:
         raise ValueError("LLM provider returned an unexpected response format.") from exc
+
+    return {"content": content, "usage": data.get("usage") or {}}
 
 
 def build_history_block(
@@ -104,6 +123,7 @@ def answer_question(
     guest_session_id: int | None = None,
     history: list[dict] | None = None,
     document_ids: list[int] | None = None,
+    model_id: str | None = None,
 ) -> dict:
     top_k = int(os.getenv("RETRIEVAL_TOP_K", str(RETRIEVAL_TOP_K)))
     retrieval_query = _build_retrieval_query(question, history)
@@ -124,7 +144,7 @@ def answer_question(
     logger.debug("Search completed in %.3fs, %d match(es)", time.time() - t0, len(matches))
 
     if not matches:
-        return {"answer": "No indexed documents found.", "sources": []}
+        return {"answer": "No indexed documents found.", "sources": [], "usage": {}}
 
     threshold = float(os.getenv("SCORE_THRESHOLD", "1.0"))
     relevant_matches = [m for m in matches if m["distance"] <= threshold]
@@ -134,20 +154,20 @@ def answer_question(
             "No matches within threshold %.2f. Best distance: %.4f",
             threshold, matches[0]["distance"],
         )
-        return {"answer": "No relevant documents found.", "sources": []}
+        return {"answer": "No relevant documents found.", "sources": [], "usage": {}}
 
     deduped = deduplicate_matches(relevant_matches)
     reranked = rerank_matches(question, deduped)
     context, used_matches = build_context(reranked)
 
     if not context:
-        return {"answer": "No relevant documents found.", "sources": []}
+        return {"answer": "No relevant documents found.", "sources": [], "usage": {}}
 
     api_key = OPENROUTER_API_KEY
     if not api_key:
-        return {"answer": "Set OPENROUTER_API_KEY in your environment first.", "sources": []}
+        return {"answer": "Set OPENROUTER_API_KEY in your environment first.", "sources": [], "usage": {}}
 
-    model = os.getenv("OPENROUTER_MODEL", OPENROUTER_MODEL)
+    model = model_id or os.getenv("OPENROUTER_MODEL", OPENROUTER_MODEL)
     history_block = build_history_block(history)
     if history_block:
         prompt = (
@@ -159,10 +179,16 @@ def answer_question(
         prompt = f"Document Context:\n{context}\n\nQuestion:\n{question}\n\nAnswer:"
 
     t1 = time.time()
-    answer = _call_llm(prompt, model, api_key)
-    logger.debug("LLM response in %.3fs", time.time() - t1)
+    raw_result = _call_llm(prompt, model, api_key)
+    if isinstance(raw_result, dict):
+        answer = raw_result["content"]
+        usage = raw_result.get("usage") or {}
+    else:
+        answer = raw_result
+        usage = {}
+    logger.debug("LLM response in %.3fs (model=%s)", time.time() - t1, model)
 
     sources = sorted({m["source"] for m in used_matches if m.get("source")})
     logger.info("Answered question using %d chunk(s). Sources: %s", len(used_matches), sources)
 
-    return {"answer": answer, "sources": sources}
+    return {"answer": answer, "sources": sources, "usage": usage, "model_id": model}

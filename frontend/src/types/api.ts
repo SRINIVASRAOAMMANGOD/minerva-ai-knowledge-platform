@@ -57,6 +57,7 @@ export interface Conversation {
   owner_id: number | null;
   guest_session_id: number | null;
   title: string;
+  model_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -74,6 +75,7 @@ export interface Message {
   role: 'user' | 'assistant';
   content: string;
   sources: string[];
+  model_id?: string | null;
   created_at: string;
 }
 
@@ -88,6 +90,67 @@ export interface AnswerResponse {
   answer: string;
   sources: string[];
   conversation_id: number | null;
+  model_id?: string | null;
+}
+
+export interface ApprovedModel {
+  id: string;
+  display_name: string;
+  description: string;
+  category: 'free' | 'balanced' | 'premium' | string;
+  is_free: boolean;
+  enabled: boolean;
+  eligible: boolean;
+  input_price_per_1m: number;
+  output_price_per_1m: number;
+}
+
+export interface ModelsResponse {
+  models: ApprovedModel[];
+  default_model_id: string;
+}
+
+export interface UsageByModel {
+  model_id: string;
+  pricing_tier: string;
+  requests: number;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  estimated_cost: number;
+}
+
+export interface UsageHistoryItem {
+  id: number;
+  model_id: string;
+  pricing_tier: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  estimated_cost: number;
+  cost_source: 'provider' | 'estimated' | string;
+  status: 'success' | 'failed' | string;
+  error_code: string | null;
+  created_at: string;
+}
+
+export interface UsageSummary {
+  actor_type: 'guest' | 'user' | string;
+  requests_used: number;
+  requests_limit: number;
+  requests_remaining: number;
+  paid_spend_usd: number;
+  paid_budget_usd: number;
+  total_tokens: number;
+  by_model: UsageByModel[];
+  history: UsageHistoryItem[];
+  reset_at: string | null;
+  openrouter_account: {
+    label: string | null;
+    usage_usd: number | null;
+    limit_usd: number | null;
+    is_free_tier: boolean | null;
+  } | null;
 }
 
 export interface HealthResponse {

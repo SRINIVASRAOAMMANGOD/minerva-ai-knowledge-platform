@@ -1,6 +1,8 @@
 import { ChangeEvent, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Download, FileText, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { Download, FileText, MessageSquarePlus, RefreshCw, Search, Trash2, Upload } from 'lucide-react';
+import { chatApi } from '../api/chat';
 import { extractErrorMessage } from '../api/client';
 import { documentsApi } from '../api/documents';
 import { useAuth } from '../contexts/AuthContext';
@@ -8,6 +10,7 @@ import { formatBytes, validateClientFile } from '../utils/fileValidation';
 
 export function DocumentsPage() {
   const { isGuest } = useAuth();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const [search, setSearch] = useState('');
@@ -68,6 +71,17 @@ export function DocumentsPage() {
     }
     setError(null);
     uploadMutation.mutate(file);
+  };
+
+  const handleAttachToNewChat = async (docId: number, filename: string) => {
+    try {
+      const conv = await chatApi.createConversation(filename);
+      await chatApi.attachDocument(conv.id, docId);
+      void queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      navigate(`/chat/${conv.id}`);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
   };
 
   const docs = data?.items || [];
@@ -201,6 +215,17 @@ export function DocumentsPage() {
                     </td>
                     <td className="px-4 py-3 text-right">
                       <div className="inline-flex items-center gap-1">
+                        {doc.status !== 'failed' && (
+                          <button
+                            type="button"
+                            title="Use in new chat"
+                            aria-label={`Attach ${doc.filename} to chat`}
+                            onClick={() => void handleAttachToNewChat(doc.id, doc.filename)}
+                            className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
+                          >
+                            <MessageSquarePlus className="h-4 w-4" />
+                          </button>
+                        )}
                         {!isGuest && (
                           <>
                             <button

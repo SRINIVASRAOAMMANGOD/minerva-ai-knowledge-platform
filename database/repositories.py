@@ -248,9 +248,13 @@ class ConversationRepository:
         title: str = "New Conversation",
         owner_id: int | None = None,
         guest_session_id: int | None = None,
+        model_id: str | None = None,
     ) -> Conversation:
         conv = Conversation(
-            title=title, owner_id=owner_id, guest_session_id=guest_session_id
+            title=title,
+            owner_id=owner_id,
+            guest_session_id=guest_session_id,
+            model_id=model_id,
         )
         self._db.add(conv)
         self._db.commit()
@@ -296,14 +300,20 @@ class ConversationRepository:
             .count()
         )
 
-    def rename(self, conv_id: int, title: str) -> Conversation | None:
+    def update(self, conv_id: int, *, title: str | None = None, model_id: str | None = None) -> Conversation | None:
         conv = self.get_by_id(conv_id)
         if conv:
-            conv.title = title.strip()
+            if title is not None:
+                conv.title = title.strip()
+            if model_id is not None:
+                conv.model_id = model_id
             conv.updated_at = datetime.now(timezone.utc)
             self._db.commit()
             self._db.refresh(conv)
         return conv
+
+    def rename(self, conv_id: int, title: str) -> Conversation | None:
+        return self.update(conv_id, title=title)
 
     def touch(self, conv_id: int) -> None:
         conv = self.get_by_id(conv_id)
@@ -383,6 +393,7 @@ class MessageRepository:
         content: str,
         *,
         sources: list[str] | None = None,
+        model_id: str | None = None,
         request_id: str | None = None,
     ) -> Message:
         sources_json = json.dumps(sources) if sources else None
@@ -391,6 +402,7 @@ class MessageRepository:
             role=role,
             content=content,
             sources_json=sources_json,
+            model_id=model_id,
             request_id=request_id,
         )
         self._db.add(msg)

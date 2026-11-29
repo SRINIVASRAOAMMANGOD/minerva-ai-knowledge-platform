@@ -1,26 +1,28 @@
 """
 app/services/cleanup_service.py
-Idempotent cleanup of expired/inactive guest sessions, temporary files,
-ChromaDB chunks, and cascaded database records.
+Idempotent, multi-worker-safe cleanup of expired/inactive guest sessions,
+temporary/cloud storage objects, Qdrant vectors, and cascaded database records.
 """
 import logging
 import shutil
 from datetime import datetime, timezone
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.services.guest_service import get_guest_upload_dir
 from app.services.storage_service import get_storage_backend
 from database.repositories import GuestSessionRepository
-from rag.qdrant_store import delete_document_chunks
+from rag.qdrant_store import delete_document_chunks, get_qdrant_store
 
 logger = logging.getLogger(__name__)
+_CLEANUP_ADVISORY_LOCK_ID = 847291
 
 
 def cleanup_guest_session_data(session_id: int, db: Session) -> int:
     """
-    Delete a single guest session's ChromaDB chunks, temporary upload directory,
-    and database record (cascading documents, conversations, messages).
+    Delete a single guest session's Qdrant vectors, stored files,
+    and database record (cascading documents, conversations, messages, usage).
     Returns number of documents cleaned.
     """
     repo = GuestSessionRepository(db)
@@ -36,6 +38,10 @@ def cleanup_guest_session_data(session_id: int, db: Session) -> int:
             continue
         try:
             delete_document_chunks(doc.chroma_doc_name)
+            try:
+                get_qdrant_store().delete_by_document_id(doc.id)
+            except Exception:
+                pass
         except Exception:
             logger.exception("Failed to delete Qdrant chunks for guest doc id=%d", doc.id)
         if doc.storage_key:
@@ -57,22 +63,44 @@ def cleanup_guest_session_data(session_id: int, db: Session) -> int:
 def cleanup_expired_guest_sessions(db: Session) -> dict[str, int]:
     """
     Idempotently remove all expired or inactive guest sessions and their data.
+    Uses a PostgreSQL advisory lock when available to prevent multi-worker races.
     Never touches active guest sessions or registered-user records.
     """
-    now = datetime.now(timezone.utc)
-    repo = GuestSessionRepository(db)
-    expired = repo.list_expired_or_inactive(now)
+    is_pg = db.bind is not None and db.bind.dialect.name == "postgresql"
+    if is_pg:
+        acquired = db.execute(
+            text("SELECT pg_try_advisory_lock(:lock_id)"),
+            {"lock_id": _CLEANUP_ADVISORY_LOCK_ID},
+        ).scalar()
+        if not acquired:
+            logger.debug("Guest cleanup skipped; another worker holds advisory lock.")
+            return {"sessions_cleaned": 0, "documents_cleaned": 0}
 
-    sessions_cleaned = 0
-    documents_cleaned = 0
-    for session in expired:
-        documents_cleaned += cleanup_guest_session_data(session.id, db)
-        sessions_cleaned += 1
+    try:
+        now = datetime.now(timezone.utc)
+        repo = GuestSessionRepository(db)
+        expired = repo.list_expired_or_inactive(now)
 
-    if sessions_cleaned:
-        logger.info(
-            "Guest cleanup completed: %d session(s), %d document(s) removed.",
-            sessions_cleaned,
-            documents_cleaned,
-        )
-    return {"sessions_cleaned": sessions_cleaned, "documents_cleaned": documents_cleaned}
+        sessions_cleaned = 0
+        documents_cleaned = 0
+        for session in expired:
+            documents_cleaned += cleanup_guest_session_data(session.id, db)
+            sessions_cleaned += 1
+
+        if sessions_cleaned:
+            logger.info(
+                "Guest cleanup completed: %d session(s), %d document(s) removed.",
+                sessions_cleaned,
+                documents_cleaned,
+            )
+        return {"sessions_cleaned": sessions_cleaned, "documents_cleaned": documents_cleaned}
+    finally:
+        if is_pg:
+            try:
+                db.execute(
+                    text("SELECT pg_advisory_unlock(:lock_id)"),
+                    {"lock_id": _CLEANUP_ADVISORY_LOCK_ID},
+                )
+                db.commit()
+            except Exception:
+                pass

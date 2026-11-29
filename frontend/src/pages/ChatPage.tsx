@@ -1,12 +1,26 @@
 import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { BookOpen, Bot, Loader2, Plus, Send, User as UserIcon } from 'lucide-react';
+import {
+  BookOpen,
+  Bot,
+  Cpu,
+  FileText,
+  FolderOpen,
+  Loader2,
+  Plus,
+  Search,
+  Send,
+  Upload,
+  User as UserIcon,
+  X,
+} from 'lucide-react';
 import { chatApi } from '../api/chat';
 import { extractErrorMessage } from '../api/client';
 import { documentsApi } from '../api/documents';
+import { modelsUsageApi } from '../api/modelsUsage';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
-import type { Message } from '../types/api';
+import type { DocumentItem, Message } from '../types/api';
 import { validateClientFile } from '../utils/fileValidation';
 
 export function ChatPage() {
@@ -21,8 +35,19 @@ export function ChatPage() {
   const [uploadStatus, setUploadStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [optimisticMsgs, setOptimisticMsgs] = useState<Message[]>([]);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [libraryModalOpen, setLibraryModalOpen] = useState(false);
+  const [librarySearch, setLibrarySearch] = useState('');
+  const [selectedModelId, setSelectedModelId] = useState<string>('');
+
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const { data: convMeta } = useQuery({
+    queryKey: ['conversation', activeConvId],
+    queryFn: () => chatApi.getConversation(activeConvId!),
+    enabled: Boolean(activeConvId),
+  });
 
   const { data: historyData, isLoading: historyLoading } = useQuery({
     queryKey: ['messages', activeConvId],
@@ -30,20 +55,87 @@ export function ChatPage() {
     enabled: Boolean(activeConvId),
   });
 
+  const { data: attachedDocs = [] } = useQuery({
+    queryKey: ['conv-docs', activeConvId],
+    queryFn: () => chatApi.listConversationDocuments(activeConvId!),
+    enabled: Boolean(activeConvId),
+  });
+
+  const { data: modelsData } = useQuery({
+    queryKey: ['models'],
+    queryFn: () => modelsUsageApi.getModels(),
+  });
+
+  const { data: usageData } = useQuery({
+    queryKey: ['usage'],
+    queryFn: () => modelsUsageApi.getUsage(),
+  });
+
+  const { data: libraryData } = useQuery({
+    queryKey: ['documents', 'picker', librarySearch],
+    queryFn: () =>
+      documentsApi.listLibrary({
+        search: librarySearch.trim() || undefined,
+        limit: 50,
+        offset: 0,
+      }),
+    enabled: libraryModalOpen,
+  });
+
   const messages = activeConvId ? historyData?.items || optimisticMsgs : optimisticMsgs;
+  const currentAttachments: DocumentItem[] = activeConvId ? attachedDocs : [];
+  const attachedIds = new Set(currentAttachments.map((d) => d.id));
+
+  // Sync model selector with conversation model or default
+  useEffect(() => {
+    if (activeConvId && convMeta?.model_id) {
+      setSelectedModelId(convMeta.model_id);
+    } else if (!activeConvId && modelsData?.default_model_id) {
+      setSelectedModelId(modelsData.default_model_id);
+    } else if (!selectedModelId && modelsData?.default_model_id) {
+      setSelectedModelId(modelsData.default_model_id);
+    }
+  }, [activeConvId, convMeta?.model_id, modelsData?.default_model_id, selectedModelId]);
 
   useEffect(() => {
     setOptimisticMsgs([]);
     setError(null);
+    setUploadStatus(null);
+    setMenuOpen(false);
   }, [activeConvId]);
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages.length, sending]);
 
+  const activeModel = modelsData?.models.find((m) => m.id === selectedModelId);
+  const freeQuotaExhausted =
+    usageData !== undefined &&
+    activeModel?.is_free &&
+    usageData.requests_remaining <= 0;
+  const paidQuotaExhausted =
+    usageData !== undefined &&
+    activeModel &&
+    !activeModel.is_free &&
+    usageData.actor_type === 'user' &&
+    usageData.paid_spend_usd >= usageData.paid_budget_usd;
+  const isQuotaBlocked = Boolean(freeQuotaExhausted || paidQuotaExhausted);
+
+  const handleModelChange = async (newModelId: string) => {
+    setSelectedModelId(newModelId);
+    if (activeConvId) {
+      try {
+        await chatApi.updateConversationModel(activeConvId, newModelId);
+        void queryClient.invalidateQueries({ queryKey: ['conversation', activeConvId] });
+      } catch (err) {
+        setError(extractErrorMessage(err));
+      }
+    }
+  };
+
   const handleSend = async () => {
     const question = input.trim();
-    if (!question || sending) return;
+    if (!question || sending || isQuotaBlocked) return;
 
     setError(null);
     setInput('');
@@ -55,6 +147,7 @@ export function ChatPage() {
       role: 'user',
       content: question,
       sources: [],
+      model_id: null,
       created_at: new Date().toISOString(),
     };
     setOptimisticMsgs((prev) => [...prev, tempUserMsg]);
@@ -62,7 +155,10 @@ export function ChatPage() {
     try {
       let targetConvId = activeConvId;
       if (!targetConvId) {
-        const created = await chatApi.createConversation(question.slice(0, 60));
+        const created = await chatApi.createConversation(
+          question.slice(0, 60),
+          selectedModelId || undefined,
+        );
         targetConvId = created.id;
         void queryClient.invalidateQueries({ queryKey: ['conversations'] });
       }
@@ -76,6 +172,7 @@ export function ChatPage() {
         question,
         conversation_id: targetConvId,
         request_id: requestId,
+        model_id: selectedModelId || undefined,
       });
 
       if (!activeConvId && targetConvId) {
@@ -83,6 +180,7 @@ export function ChatPage() {
       }
       await queryClient.invalidateQueries({ queryKey: ['messages', targetConvId] });
       void queryClient.invalidateQueries({ queryKey: ['conversations'] });
+      void queryClient.invalidateQueries({ queryKey: ['usage'] });
       setOptimisticMsgs([]);
     } catch (err) {
       setError(extractErrorMessage(err));
@@ -101,6 +199,7 @@ export function ChatPage() {
   const handleChatUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
+    setMenuOpen(false);
     if (!file || uploading) return;
 
     const validationError = validateClientFile(file);
@@ -115,7 +214,10 @@ export function ChatPage() {
     try {
       let targetConvId = activeConvId;
       if (!targetConvId) {
-        const created = await chatApi.createConversation(file.name);
+        const created = await chatApi.createConversation(
+          file.name,
+          selectedModelId || undefined,
+        );
         targetConvId = created.id;
         void queryClient.invalidateQueries({ queryKey: ['conversations'] });
         navigate(`/chat/${targetConvId}`, { replace: true });
@@ -123,6 +225,7 @@ export function ChatPage() {
       const res = await documentsApi.upload(file);
       if (res.document_id && targetConvId) {
         await chatApi.attachDocument(targetConvId, res.document_id);
+        await queryClient.invalidateQueries({ queryKey: ['conv-docs', targetConvId] });
       }
       setUploadStatus(`Uploaded "${res.filename}" (${res.chunks} chunks).`);
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
@@ -134,8 +237,69 @@ export function ChatPage() {
     }
   };
 
+  const handleAttachFromLibrary = async (doc: DocumentItem) => {
+    if (attachedIds.has(doc.id)) return;
+    setError(null);
+    try {
+      let targetConvId = activeConvId;
+      if (!targetConvId) {
+        const created = await chatApi.createConversation(
+          doc.filename,
+          selectedModelId || undefined,
+        );
+        targetConvId = created.id;
+        void queryClient.invalidateQueries({ queryKey: ['conversations'] });
+        navigate(`/chat/${targetConvId}`, { replace: true });
+      }
+      await chatApi.attachDocument(targetConvId, doc.id);
+      await queryClient.invalidateQueries({ queryKey: ['conv-docs', targetConvId] });
+      setLibraryModalOpen(false);
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
+  const handleDetach = async (docId: number) => {
+    if (!activeConvId) return;
+    try {
+      await chatApi.detachDocument(activeConvId, docId);
+      await queryClient.invalidateQueries({ queryKey: ['conv-docs', activeConvId] });
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
   return (
     <div className="flex h-full flex-col">
+      {/* Top Bar with Model Selector */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/40 px-4 py-2.5">
+        <div className="flex items-center gap-2 text-xs text-slate-300">
+          <Cpu className="h-4 w-4 text-sky-400" />
+          <label htmlFor="model-select" className="font-medium">
+            Model:
+          </label>
+          <select
+            id="model-select"
+            aria-label="Select model"
+            value={selectedModelId}
+            onChange={(e) => void handleModelChange(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+          >
+            {(modelsData?.models || []).map((m) => (
+              <option key={m.id} value={m.id} disabled={!m.eligible}>
+                {m.display_name} {!m.eligible ? '(Sign in required)' : ''}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {usageData && (
+          <div className="text-[11px] text-slate-400">
+            Quota: {usageData.requests_used}/{usageData.requests_limit} free requests
+          </div>
+        )}
+      </div>
+
       {/* Message List */}
       <div className="flex-1 overflow-y-auto px-4 py-6">
         <div className="mx-auto max-w-3xl space-y-5">
@@ -153,7 +317,7 @@ export function ChatPage() {
                 Ask anything about your documents
               </h2>
               <p className="mt-1 text-sm text-slate-400">
-                Upload PDF, TXT, or Markdown files in the Document Library, then ask grounded questions here.
+                Click <strong>+</strong> below to upload a new file or attach one from your Document Library.
               </p>
             </div>
           ) : (
@@ -216,6 +380,16 @@ export function ChatPage() {
             </div>
           )}
 
+          {isQuotaBlocked && (
+            <div
+              role="alert"
+              className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300"
+            >
+              Quota exhausted for the selected model.
+              {usageData?.reset_at && ` Resets when session expires (${new Date(usageData.reset_at).toLocaleTimeString()}).`}
+            </div>
+          )}
+
           {error && (
             <div
               role="alert"
@@ -229,14 +403,38 @@ export function ChatPage() {
         </div>
       </div>
 
-      {/* Input Box */}
+      {/* Composer + Attachments */}
       <div className="border-t border-slate-800 bg-slate-900/60 p-4">
+        {currentAttachments.length > 0 && (
+          <div className="mx-auto mb-2.5 flex max-w-3xl flex-wrap gap-2">
+            {currentAttachments.map((doc) => (
+              <span
+                key={doc.id}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+              >
+                <FileText className="h-3.5 w-3.5 text-sky-400" />
+                <span>{doc.filename}</span>
+                <span className="text-[10px] text-slate-400">({doc.status})</span>
+                <button
+                  type="button"
+                  aria-label={`Remove attachment ${doc.filename}`}
+                  onClick={() => void handleDetach(doc.id)}
+                  className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
         {uploadStatus && (
           <div className="mx-auto mb-2 max-w-3xl rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
             {uploadStatus}
           </div>
         )}
-        <div className="mx-auto flex max-w-3xl items-end gap-2">
+
+        <div className="relative mx-auto flex max-w-3xl items-end gap-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -245,16 +443,44 @@ export function ChatPage() {
             className="hidden"
             aria-label="Upload document in chat"
           />
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            disabled={uploading}
-            aria-label="Attach document"
-            title="Upload PDF, TXT, or MD"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
-          >
-            {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((o) => !o)}
+              disabled={uploading}
+              aria-label="Attach document"
+              title="Attach document"
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
+            >
+              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+            </button>
+
+            {menuOpen && (
+              <div className="absolute bottom-12 left-0 z-20 w-56 rounded-xl border border-slate-700 bg-slate-900 p-1.5 shadow-xl">
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
+                >
+                  <Upload className="h-3.5 w-3.5 text-sky-400" />
+                  Upload from device
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setLibraryModalOpen(true);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
+                >
+                  <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
+                  Choose from Document Library
+                </button>
+              </div>
+            )}
+          </div>
+
           <textarea
             rows={1}
             value={input}
@@ -267,7 +493,7 @@ export function ChatPage() {
           <button
             type="button"
             onClick={() => void handleSend()}
-            disabled={!input.trim() || sending}
+            disabled={!input.trim() || sending || isQuotaBlocked}
             aria-label="Send message"
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white transition hover:bg-sky-500 disabled:opacity-50"
           >
@@ -275,6 +501,72 @@ export function ChatPage() {
           </button>
         </div>
       </div>
+
+      {/* Document Library Selector Modal */}
+      {libraryModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl">
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-semibold text-slate-100">
+                Attach from Document Library
+              </h3>
+              <button
+                type="button"
+                aria-label="Close library picker"
+                onClick={() => setLibraryModalOpen(false)}
+                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="relative mb-3">
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" />
+              <input
+                type="text"
+                value={librarySearch}
+                onChange={(e) => setLibrarySearch(e.target.value)}
+                placeholder="Search your library..."
+                aria-label="Search library picker"
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-3 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="max-h-64 space-y-1.5 overflow-y-auto">
+              {(libraryData?.items || []).length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-400">
+                  No documents available in your library.
+                </div>
+              ) : (
+                (libraryData?.items || []).map((doc) => {
+                  const already = attachedIds.has(doc.id);
+                  return (
+                    <div
+                      key={doc.id}
+                      className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs"
+                    >
+                      <div className="truncate pr-2">
+                        <div className="truncate font-medium text-slate-100">{doc.filename}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {doc.file_type.toUpperCase()} • {doc.status}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={already || doc.status === 'failed'}
+                        onClick={() => void handleAttachFromLibrary(doc)}
+                        className="shrink-0 rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500"
+                      >
+                        {already ? 'Attached' : 'Attach'}
+                      </button>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

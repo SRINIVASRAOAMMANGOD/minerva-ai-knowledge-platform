@@ -7,6 +7,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.core.models_config import get_default_model_id, validate_model_selection
 from app.dependencies.auth import require_actor
 from database.engine import get_db
 from database.models import Conversation, Document, GuestSession, User
@@ -96,10 +97,17 @@ def create_conversation(
     actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
 ):
     user, guest = actor
+    is_guest = user is None
+    chosen_model = (
+        validate_model_selection(payload.model_id, is_guest=is_guest).id
+        if payload.model_id
+        else get_default_model_id(is_guest=is_guest)
+    )
     return ConversationRepository(db).create(
         title=payload.title,
         owner_id=user.id if user else None,
         guest_session_id=guest.id if guest else None,
+        model_id=chosen_model,
     )
 
 
@@ -120,7 +128,15 @@ def rename_conversation(
     actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
 ):
     _get_owned_conversation(conv_id, actor, db)
-    updated = ConversationRepository(db).rename(conv_id, payload.title)
+    user, _ = actor
+    validated_model = (
+        validate_model_selection(payload.model_id, is_guest=user is None).id
+        if payload.model_id is not None
+        else None
+    )
+    updated = ConversationRepository(db).update(
+        conv_id, title=payload.title, model_id=validated_model
+    )
     if not updated:
         raise HTTPException(status_code=404, detail="Conversation not found.")
     return updated

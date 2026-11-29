@@ -11,13 +11,13 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.routes import auth, chat, conversations, documents, guest, health
+from app.routes import auth, chat, conversations, documents, guest, health, models_usage
 from app.services.cleanup_service import cleanup_expired_guest_sessions
 from database.engine import DATABASE_URL, SessionLocal, engine
 from database.models import Base
 
 logger = logging.getLogger(__name__)
-_CLEANUP_INTERVAL_SECONDS = int(os.getenv("GUEST_CLEANUP_INTERVAL_MINUTES", "60")) * 60
+_CLEANUP_INTERVAL_SECONDS = int(os.getenv("GUEST_CLEANUP_INTERVAL_MINUTES", "15")) * 60
 
 
 async def _scheduled_guest_cleanup() -> None:
@@ -73,6 +73,7 @@ def create_app() -> FastAPI:
     application.include_router(health.router)
     application.include_router(auth.router)
     application.include_router(guest.router)
+    application.include_router(models_usage.router)
     application.include_router(documents.router)
     application.include_router(chat.router)
     application.include_router(conversations.router)
