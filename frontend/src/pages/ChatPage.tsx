@@ -2,6 +2,7 @@ import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowUp,
   BookOpen,
   Bot,
   Cpu,
@@ -10,7 +11,7 @@ import {
   Loader2,
   Plus,
   Search,
-  Send,
+  Sparkles,
   Upload,
   User as UserIcon,
   X,
@@ -20,11 +21,13 @@ import { extractErrorMessage } from '../api/client';
 import { documentsApi } from '../api/documents';
 import { modelsUsageApi } from '../api/modelsUsage';
 import { MarkdownRenderer } from '../components/MarkdownRenderer';
+import { useAuth } from '../contexts/AuthContext';
 import type { DocumentItem, Message } from '../types/api';
 import { DOCUMENT_CATEGORIES, getCategoryLabel } from '../utils/documentCategories';
 import { validateClientFile } from '../utils/fileValidation';
 
 export function ChatPage() {
+  const { user } = useAuth();
   const { conversationId } = useParams<{ conversationId?: string }>();
   const activeConvId = conversationId ? Number(conversationId) : null;
   const navigate = useNavigate();
@@ -94,8 +97,8 @@ export function ChatPage() {
   const messages = activeConvId ? historyData?.items || optimisticMsgs : optimisticMsgs;
   const currentAttachments: DocumentItem[] = activeConvId ? attachedDocs : [];
   const attachedIds = new Set(currentAttachments.map((d) => d.id));
+  const isEmptyState = !historyLoading && messages.length === 0;
 
-  // Close attachment menu on outside click or Escape
   useEffect(() => {
     if (!menuOpen) return;
     const handlePointerDown = (evt: MouseEvent) => {
@@ -116,7 +119,6 @@ export function ChatPage() {
     };
   }, [menuOpen]);
 
-  // Sync model selector with conversation model or default
   useEffect(() => {
     void refetchUsage();
   }, [activeConvId, refetchUsage]);
@@ -338,169 +340,63 @@ export function ChatPage() {
     }
   };
 
-  return (
-    <div className="flex h-full flex-col">
-      {/* Top Bar with Model Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/40 px-4 py-2.5">
-        <div className="flex items-center gap-2 text-xs text-slate-300">
-          <Cpu className="h-4 w-4 text-sky-400" />
-          <label htmlFor="model-select" className="font-medium">
-            Model:
-          </label>
-          <select
-            id="model-select"
-            aria-label="Select model"
-            value={selectedModelId}
-            onChange={(e) => void handleModelChange(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
-          >
-            {(modelsData?.models || []).map((m) => (
-              <option key={m.id} value={m.id} disabled={!m.eligible}>
-                {m.display_name} {!m.eligible ? '(Sign in required)' : ''}
-              </option>
-            ))}
-          </select>
+  const composerCard = (
+    <div className="w-full max-w-3xl space-y-2.5">
+      {isQuotaBlocked && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200 backdrop-blur-md"
+        >
+          Quota exhausted for the selected model.
+          {usageData?.reset_at &&
+            ` Resets when session expires (${new Date(usageData.reset_at).toLocaleTimeString()}).`}
         </div>
+      )}
 
-        {usageData && (
-          <div className="text-[11px] text-slate-400">
-            Quota: {usageData.requests_used}/{usageData.requests_limit} free requests
-          </div>
-        )}
-      </div>
-
-      {/* Message List */}
-      <div className="flex-1 overflow-y-auto px-4 py-6">
-        <div className="mx-auto max-w-3xl space-y-5">
-          {historyLoading ? (
-            <div className="flex items-center justify-center py-12 text-sm text-slate-400">
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-              Loading conversation...
-            </div>
-          ) : messages.length === 0 ? (
-            <div className="py-16 text-center">
-              <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-400">
-                <Bot className="h-6 w-6" />
-              </div>
-              <h2 className="text-lg font-semibold text-slate-100">
-                Ask anything about your documents
-              </h2>
-              <p className="mt-1 text-sm text-slate-400">
-                Click <strong>+</strong> below to upload a new file or attach one from your Document Library.
-              </p>
-            </div>
-          ) : (
-            messages.map((msg) => {
-              const isUser = msg.role === 'user';
-              return (
-                <div
-                  key={msg.id}
-                  className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
-                >
-                  {!isUser && (
-                    <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/20 text-sky-400">
-                      <Bot className="h-4 w-4" />
-                    </div>
-                  )}
-
-                  <div
-                    className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm ${
-                      isUser
-                        ? 'bg-sky-600 text-white'
-                        : 'border border-slate-800 bg-slate-900 text-slate-100'
-                    }`}
-                  >
-                    {isUser ? (
-                      <p className="whitespace-pre-wrap">{msg.content}</p>
-                    ) : (
-                      <>
-                        <MarkdownRenderer content={msg.content} />
-                        {msg.sources && msg.sources.length > 0 && (
-                          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-slate-800 pt-2.5">
-                            <BookOpen className="h-3.5 w-3.5 text-slate-400" />
-                            {msg.sources.map((src) => (
-                              <span
-                                key={src}
-                                className="rounded-md bg-slate-800 px-2 py-0.5 text-[11px] text-sky-300"
-                              >
-                                {src}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-
-                  {isUser && (
-                    <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-slate-300">
-                      <UserIcon className="h-4 w-4" />
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
-
-          {sending && (
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-              Searching documents and generating answer...
-            </div>
-          )}
-
-          {isQuotaBlocked && (
-            <div
-              role="alert"
-              className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-300"
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200 backdrop-blur-md"
+        >
+          <span>{error}</span>
+          {failedUploadFile && (
+            <button
+              type="button"
+              onClick={() => void processChatFileUpload(failedUploadFile)}
+              className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-100 transition hover:bg-rose-500/30"
             >
-              Quota exhausted for the selected model.
-              {usageData?.reset_at && ` Resets when session expires (${new Date(usageData.reset_at).toLocaleTimeString()}).`}
-            </div>
+              Retry upload
+            </button>
           )}
-
-          {error && (
-            <div
-              role="alert"
-              className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
-            >
-              <span>{error}</span>
-              {failedUploadFile && (
-                <button
-                  type="button"
-                  onClick={() => void processChatFileUpload(failedUploadFile)}
-                  className="shrink-0 rounded-md border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/30"
-                >
-                  Retry upload
-                </button>
-              )}
-            </div>
-          )}
-
-          <div ref={bottomRef} />
         </div>
-      </div>
+      )}
 
-      {/* Composer + Attachments */}
-      <div className="border-t border-slate-800 bg-slate-900/60 p-4">
+      {uploadStatus && (
+        <div className="flex items-center gap-2 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200 backdrop-blur-md">
+          {uploading && <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />}
+          <span>{uploadStatus}</span>
+        </div>
+      )}
+
+      <div className="relative rounded-3xl border border-white/[0.1] bg-zinc-900/90 p-3 shadow-2xl shadow-black/50 backdrop-blur-xl transition focus-within:border-indigo-500/50">
         {currentAttachments.length > 0 && (
-          <div className="mx-auto mb-2.5 flex max-w-3xl flex-wrap gap-2">
+          <div className="mb-2.5 flex flex-wrap gap-1.5 px-1">
             {currentAttachments.map((doc) => (
               <span
                 key={doc.id}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1 text-xs text-slate-200"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-zinc-950/80 px-2.5 py-1 text-[11px] text-zinc-200"
               >
-                <FileText className="h-3.5 w-3.5 text-sky-400" />
-                <span>{doc.filename}</span>
-                <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300">
+                <FileText className="h-3 w-3 text-indigo-400" />
+                <span className="max-w-[160px] truncate font-medium">{doc.filename}</span>
+                <span className="rounded-full bg-zinc-800 px-1.5 py-0.5 text-[10px] text-indigo-300">
                   {getCategoryLabel(doc.category)}
                 </span>
-                <span className="text-[10px] text-slate-400">({doc.status})</span>
+                <span className="text-[10px] text-zinc-500">({doc.status})</span>
                 <button
                   type="button"
                   aria-label={`Remove attachment ${doc.filename}`}
                   onClick={() => void handleDetach(doc.id)}
-                  className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-rose-300"
+                  className="ml-0.5 rounded-full p-0.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-rose-300"
                 >
                   <X className="h-3 w-3" />
                 </button>
@@ -509,148 +405,296 @@ export function ChatPage() {
           </div>
         )}
 
-        {uploadStatus && (
-          <div className="mx-auto mb-2 max-w-3xl rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs text-emerald-300">
-            {uploadStatus}
-          </div>
-        )}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.txt,.md"
+          onChange={(e) => void handleChatUpload(e)}
+          className="hidden"
+          aria-label="Upload document in chat"
+        />
 
-        <div className="relative mx-auto flex max-w-3xl items-end gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".pdf,.txt,.md"
-            onChange={(e) => void handleChatUpload(e)}
-            className="hidden"
-            aria-label="Upload document in chat"
-          />
+        <textarea
+          rows={isEmptyState ? 2 : 1}
+          value={input}
+          onChange={(e) => {
+            if (menuOpen) setMenuOpen(false);
+            setInput(e.target.value);
+          }}
+          onKeyDown={handleKeyDown}
+          placeholder="Ask a question about your documents... (Enter to send, Shift+Enter for new line)"
+          aria-label="Message input"
+          className="max-h-40 w-full resize-none bg-transparent px-2 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none"
+        />
 
-          <div ref={menuContainerRef} className="relative">
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex items-center gap-1.5">
+            <div ref={menuContainerRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setMenuOpen((o) => !o)}
+                disabled={uploading}
+                aria-label="Attach document"
+                title="Attach document"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-white/[0.08] bg-zinc-800/80 text-zinc-300 transition hover:border-white/[0.16] hover:bg-zinc-800 hover:text-white disabled:opacity-50"
+              >
+                {uploading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Plus className="h-4 w-4" />
+                )}
+              </button>
+
+              {menuOpen && (
+                <div className="absolute bottom-11 left-0 z-20 w-72 space-y-2 rounded-2xl border border-white/[0.1] bg-zinc-900/95 p-3 shadow-2xl backdrop-blur-xl">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-medium text-zinc-400">
+                      Document Purpose / Category
+                    </label>
+                    <select
+                      aria-label="Document category"
+                      value={uploadCategory}
+                      onChange={(e) => setUploadCategory(e.target.value)}
+                      className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-indigo-500 focus:outline-none"
+                    >
+                      {DOCUMENT_CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  {uploadCategory === 'others' && (
+                    <div>
+                      <textarea
+                        rows={2}
+                        value={uploadCategoryDesc}
+                        onChange={(e) => setUploadCategoryDesc(e.target.value)}
+                        placeholder="Describe the document and its intended purpose..."
+                        aria-label="Custom document purpose description"
+                        className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
+                      />
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-zinc-200 transition hover:bg-zinc-800"
+                  >
+                    <Upload className="h-3.5 w-3.5 text-indigo-400" />
+                    Upload from device
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setLibraryModalOpen(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-zinc-200 transition hover:bg-zinc-800"
+                  >
+                    <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
+                    Choose from Document Library
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={() => setMenuOpen((o) => !o)}
-              disabled={uploading}
-              aria-label="Attach document"
-              title="Attach document"
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-slate-700 bg-slate-950 text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:opacity-50"
+              onClick={() => {
+                setMenuOpen(false);
+                setLibraryModalOpen(true);
+              }}
+              className="hidden items-center gap-1.5 rounded-full border border-white/[0.08] bg-zinc-800/60 px-2.5 py-1 text-[11px] font-medium text-zinc-300 transition hover:border-white/[0.16] hover:text-white sm:inline-flex"
             >
-              {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              <FolderOpen className="h-3 w-3 text-emerald-400" />
+              Library
             </button>
 
-            {menuOpen && (
-              <div className="absolute bottom-12 left-0 z-20 w-72 rounded-xl border border-slate-700 bg-slate-900 p-2.5 shadow-xl space-y-2">
-                <div>
-                  <label className="mb-1 block text-[11px] font-medium text-slate-400">
-                    Document Purpose / Category
-                  </label>
-                  <select
-                    aria-label="Document category"
-                    value={uploadCategory}
-                    onChange={(e) => setUploadCategory(e.target.value)}
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            <div className="flex items-center gap-1.5 rounded-full border border-white/[0.08] bg-zinc-800/60 px-2.5 py-1 text-[11px] text-zinc-300">
+              <Cpu className="h-3 w-3 text-indigo-400" />
+              <select
+                id="model-select"
+                aria-label="Select model"
+                value={selectedModelId}
+                onChange={(e) => void handleModelChange(e.target.value)}
+                className="max-w-[180px] bg-transparent text-[11px] font-medium text-zinc-200 focus:outline-none"
+              >
+                {(modelsData?.models || []).map((m) => (
+                  <option
+                    key={m.id}
+                    value={m.id}
+                    disabled={!m.eligible}
+                    className="bg-zinc-900 text-zinc-100"
                   >
-                    {DOCUMENT_CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                {uploadCategory === 'others' && (
-                  <div>
-                    <textarea
-                      rows={2}
-                      value={uploadCategoryDesc}
-                      onChange={(e) => setUploadCategoryDesc(e.target.value)}
-                      placeholder="Describe the document and its intended purpose..."
-                      aria-label="Custom document purpose description"
-                      className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-                    />
-                  </div>
-                )}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    fileInputRef.current?.click();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
-                >
-                  <Upload className="h-3.5 w-3.5 text-sky-400" />
-                  Upload from device
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setLibraryModalOpen(true);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
-                >
-                  <FolderOpen className="h-3.5 w-3.5 text-emerald-400" />
-                  Choose from Document Library
-                </button>
-              </div>
-            )}
+                    {m.display_name} {!m.eligible ? '(Sign in required)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
-          <textarea
-            rows={1}
-            value={input}
-            onChange={(e) => {
-              if (menuOpen) setMenuOpen(false);
-              setInput(e.target.value);
-            }}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask a question... (Enter to send, Shift+Enter for new line)"
-            aria-label="Message input"
-            className="max-h-40 flex-1 resize-none rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
-          />
           <button
             type="button"
             onClick={() => void handleSend()}
             disabled={!input.trim() || sending || isQuotaBlocked}
             aria-label="Send message"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-600 text-white transition hover:bg-sky-500 disabled:opacity-50"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-zinc-950 transition hover:bg-zinc-200 disabled:bg-zinc-800 disabled:text-zinc-500"
           >
-            <Send className="h-4 w-4" />
+            <ArrowUp className="h-4 w-4" />
           </button>
         </div>
       </div>
+    </div>
+  );
+
+  return (
+    <div className={`flex h-full flex-col ${isEmptyState ? 'ambient-mesh' : 'bg-zinc-950'}`}>
+      {/* Minimal Status Strip */}
+      <div className="flex items-center justify-between border-b border-white/[0.05] px-4 py-2 text-[11px] text-zinc-400 lg:px-6">
+        <div className="truncate font-medium text-zinc-300">
+          {convMeta?.title || 'New Conversation'}
+        </div>
+        {usageData && (
+          <div className="rounded-full border border-white/[0.08] bg-zinc-900/70 px-2.5 py-0.5 text-[11px] text-zinc-300">
+            Quota: {usageData.requests_used}/{usageData.requests_limit} free requests
+          </div>
+        )}
+      </div>
+
+      {isEmptyState ? (
+        <div className="flex flex-1 flex-col items-center justify-center px-4 py-10">
+          <div className="mb-8 max-w-xl text-center">
+            <div className="mx-auto mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-zinc-900/70 px-3 py-1 text-[11px] font-medium text-zinc-300 backdrop-blur-md">
+              <Sparkles className="h-3 w-3 text-indigo-400" />
+              Grounded AI Knowledge Workspace
+            </div>
+            <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
+              {user?.full_name
+                ? `What are we exploring, ${user.full_name.split(' ')[0]}?`
+                : 'What would you like to explore?'}
+            </h1>
+            <p className="mt-2.5 text-sm text-zinc-400">
+              Upload a document or pick from your library to get grounded, cited answers.
+            </p>
+          </div>
+          {composerCard}
+        </div>
+      ) : (
+        <>
+          <div className="flex-1 overflow-y-auto px-4 py-6">
+            <div className="mx-auto max-w-3xl space-y-5">
+              {historyLoading ? (
+                <div className="flex items-center justify-center py-12 text-sm text-zinc-400">
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-indigo-400" />
+                  Loading conversation...
+                </div>
+              ) : (
+                messages.map((msg) => {
+                  const isUser = msg.role === 'user';
+                  return (
+                    <div
+                      key={msg.id}
+                      className={`flex gap-3 ${isUser ? 'justify-end' : 'justify-start'}`}
+                    >
+                      {!isUser && (
+                        <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-zinc-900 text-indigo-400">
+                          <Bot className="h-4 w-4" />
+                        </div>
+                      )}
+
+                      <div
+                        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
+                          isUser
+                            ? 'bg-indigo-600 text-white shadow-sm'
+                            : 'border border-white/[0.08] bg-zinc-900/70 text-zinc-100'
+                        }`}
+                      >
+                        {isUser ? (
+                          <p className="whitespace-pre-wrap">{msg.content}</p>
+                        ) : (
+                          <>
+                            <MarkdownRenderer content={msg.content} />
+                            {msg.sources && msg.sources.length > 0 && (
+                              <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-white/[0.08] pt-2.5">
+                                <BookOpen className="h-3.5 w-3.5 text-zinc-400" />
+                                {msg.sources.map((src) => (
+                                  <span
+                                    key={src}
+                                    className="rounded-full border border-white/[0.06] bg-zinc-950/70 px-2.5 py-0.5 text-[11px] text-indigo-300"
+                                  >
+                                    {src}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      {isUser && (
+                        <div className="mt-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-xl border border-white/[0.08] bg-zinc-800 text-zinc-300">
+                          <UserIcon className="h-4 w-4" />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+
+              {sending && (
+                <div className="flex items-center gap-2 text-xs text-zinc-400">
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-400" />
+                  Searching documents and generating answer...
+                </div>
+              )}
+
+              <div ref={bottomRef} />
+            </div>
+          </div>
+
+          <div className="flex justify-center border-t border-white/[0.06] bg-zinc-950/80 px-4 py-3 backdrop-blur-md">
+            {composerCard}
+          </div>
+        </>
+      )}
 
       {/* Document Library Selector Modal */}
       {libraryModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-5 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl border border-white/[0.1] bg-zinc-900/95 p-5 shadow-2xl">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-100">
+              <h3 className="text-sm font-semibold text-zinc-100">
                 Attach from Document Library
               </h3>
               <button
                 type="button"
                 aria-label="Close library picker"
                 onClick={() => setLibraryModalOpen(false)}
-                className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                className="rounded-lg p-1 text-zinc-400 transition hover:bg-zinc-800 hover:text-white"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
             <div className="relative mb-3">
-              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-500" />
+              <Search className="pointer-events-none absolute left-3 top-2.5 h-3.5 w-3.5 text-zinc-500" />
               <input
                 type="text"
                 value={librarySearch}
                 onChange={(e) => setLibrarySearch(e.target.value)}
                 placeholder="Search your library..."
                 aria-label="Search library picker"
-                className="w-full rounded-lg border border-slate-700 bg-slate-950 py-1.5 pl-8 pr-3 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+                className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 py-1.5 pl-8 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
               />
             </div>
 
             <div className="max-h-64 space-y-1.5 overflow-y-auto">
               {(libraryData?.items || []).length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-400">
+                <div className="py-8 text-center text-xs text-zinc-400">
                   No documents available in your library.
                 </div>
               ) : (
@@ -659,19 +703,20 @@ export function ChatPage() {
                   return (
                     <div
                       key={doc.id}
-                      className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-950 px-3 py-2 text-xs"
+                      className="flex items-center justify-between rounded-xl border border-white/[0.06] bg-zinc-950/70 px-3 py-2 text-xs"
                     >
                       <div className="truncate pr-2">
-                        <div className="truncate font-medium text-slate-100">{doc.filename}</div>
-                        <div className="text-[11px] text-slate-400">
-                          {doc.file_type.toUpperCase()} • {doc.status} • {getCategoryLabel(doc.category)}
+                        <div className="truncate font-medium text-zinc-100">{doc.filename}</div>
+                        <div className="text-[11px] text-zinc-400">
+                          {doc.file_type.toUpperCase()} • {doc.status} •{' '}
+                          {getCategoryLabel(doc.category)}
                         </div>
                       </div>
                       <button
                         type="button"
                         disabled={already || doc.status === 'failed'}
                         onClick={() => void handleAttachFromLibrary(doc)}
-                        className="shrink-0 rounded-md bg-sky-600 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-sky-500 disabled:bg-slate-800 disabled:text-slate-500"
+                        className="shrink-0 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-indigo-500 disabled:bg-zinc-800 disabled:text-zinc-500"
                       >
                         {already ? 'Attached' : 'Attach'}
                       </button>

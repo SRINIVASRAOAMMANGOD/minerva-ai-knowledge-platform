@@ -142,12 +142,12 @@ export function DocumentsPage() {
   const docs = data?.items || [];
 
   return (
-    <div className="h-full overflow-y-auto p-6">
+    <div className="h-full overflow-y-auto bg-zinc-950 p-6 lg:p-8">
       <div className="mx-auto max-w-5xl space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-semibold text-slate-100">Document Library</h1>
-            <p className="text-xs text-slate-400">
+            <h1 className="text-2xl font-semibold tracking-tight text-white">Document Library</h1>
+            <p className="mt-1 text-xs text-zinc-400">
               {isGuest
                 ? 'Guest uploads are temporary and cleaned up when your session expires.'
                 : 'Upload PDF, TXT, or Markdown files for persistent Qdrant indexing.'}
@@ -159,7 +159,7 @@ export function DocumentsPage() {
               aria-label="Library upload category"
               value={uploadCategory}
               onChange={(e) => setUploadCategory(e.target.value)}
-              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="rounded-xl border border-white/[0.08] bg-zinc-900 px-3 py-2 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none"
             >
               {DOCUMENT_CATEGORIES.map((c) => (
                 <option key={c.id} value={c.id}>
@@ -167,8 +167,8 @@ export function DocumentsPage() {
                 </option>
               ))}
             </select>
-            <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500">
-              <Upload className="h-4 w-4" />
+            <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-medium text-white shadow-sm transition hover:bg-indigo-500">
+              <Upload className="h-3.5 w-3.5" />
               <span>{uploadMutation.isPending ? 'Uploading...' : 'Upload Document'}</span>
               <input
                 type="file"
@@ -182,8 +182,8 @@ export function DocumentsPage() {
         </div>
 
         {uploadCategory === 'others' && (
-          <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
-            <label className="mb-1 block text-xs font-medium text-slate-300">
+          <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-3.5">
+            <label className="mb-1.5 block text-xs font-medium text-zinc-300">
               Describe the document and its intended purpose
             </label>
             <input
@@ -192,13 +192,13 @@ export function DocumentsPage() {
               onChange={(e) => setUploadCategoryDesc(e.target.value)}
               placeholder="e.g., Personal medical lab report for extracting key values..."
               aria-label="Library custom document purpose"
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
         )}
 
         {uploadStage && (
-          <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200">
+          <div className="rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2.5 text-xs text-indigo-200">
             {uploadStage}
           </div>
         )}
@@ -206,14 +206,14 @@ export function DocumentsPage() {
         {error && (
           <div
             role="alert"
-            className="flex items-center justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
+            className="flex items-center justify-between gap-3 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-200"
           >
             <span>{error}</span>
             {failedFile && (
               <button
                 type="button"
                 onClick={() => uploadMutation.mutate(failedFile)}
-                className="shrink-0 rounded-md border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/30"
+                className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/30"
               >
                 Retry upload
               </button>
@@ -223,15 +223,15 @@ export function DocumentsPage() {
 
         {/* Filters */}
         <div className="flex flex-wrap gap-3">
-          <div className="relative flex-1 min-w-[200px]">
-            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-slate-500" />
+          <div className="relative min-w-[220px] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-zinc-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search documents by filename..."
               aria-label="Search documents"
-              className="w-full rounded-lg border border-slate-800 bg-slate-900 py-2 pl-9 pr-3 text-sm text-slate-100 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.08] bg-zinc-900/70 py-2 pl-9 pr-3 text-xs text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
             />
           </div>
 
@@ -239,7 +239,7 @@ export function DocumentsPage() {
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             aria-label="Filter by status"
-            className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-sm text-slate-200 focus:border-sky-500 focus:outline-none"
+            className="rounded-xl border border-white/[0.08] bg-zinc-900/70 px-3 py-2 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none"
           >
             <option value="">All statuses</option>
             <option value="processed">Processed</option>
@@ -250,16 +250,16 @@ export function DocumentsPage() {
 
         {/* Document List */}
         {isLoading ? (
-          <div className="py-12 text-center text-sm text-slate-400">Loading documents...</div>
+          <div className="py-12 text-center text-sm text-zinc-400">Loading documents...</div>
         ) : docs.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-800 py-14 text-center">
-            <FileText className="mx-auto mb-3 h-8 w-8 text-slate-600" />
-            <p className="text-sm text-slate-400">No documents found.</p>
+          <div className="rounded-2xl border border-dashed border-white/[0.1] bg-zinc-900/30 py-14 text-center">
+            <FileText className="mx-auto mb-3 h-8 w-8 text-zinc-600" />
+            <p className="text-sm text-zinc-400">No documents found.</p>
           </div>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-800 bg-slate-900">
+          <div className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-zinc-900/60">
             <table className="w-full text-left text-sm">
-              <thead className="border-b border-slate-800 text-xs uppercase text-slate-400">
+              <thead className="border-b border-white/[0.06] text-[11px] uppercase tracking-wider text-zinc-500">
                 <tr>
                   <th className="px-4 py-3">Filename</th>
                   <th className="px-4 py-3">Category</th>
@@ -271,10 +271,10 @@ export function DocumentsPage() {
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800">
+              <tbody className="divide-y divide-white/[0.06]">
                 {docs.map((doc) => (
-                  <tr key={doc.id} className="hover:bg-slate-800/40">
-                    <td className="px-4 py-3 font-medium text-slate-100">
+                  <tr key={doc.id} className="transition hover:bg-zinc-800/30">
+                    <td className="px-4 py-3 font-medium text-zinc-100">
                       <div>{doc.filename}</div>
                       {doc.error_message && (
                         <div className="text-xs text-rose-400">{doc.error_message}</div>
@@ -305,7 +305,7 @@ export function DocumentsPage() {
                             });
                           }
                         }}
-                        className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200 focus:border-sky-500 focus:outline-none"
+                        className="rounded-lg border border-white/[0.08] bg-zinc-950 px-2 py-1 text-xs text-zinc-200 focus:border-indigo-500 focus:outline-none"
                       >
                         {DOCUMENT_CATEGORIES.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -314,19 +314,19 @@ export function DocumentsPage() {
                         ))}
                       </select>
                       {doc.category === 'others' && doc.category_description && (
-                        <div className="mt-1 max-w-[180px] truncate text-[11px] text-slate-400">
+                        <div className="mt-1 max-w-[180px] truncate text-[11px] text-zinc-400">
                           {doc.category_description}
                         </div>
                       )}
                     </td>
-                    <td className="px-4 py-3 uppercase text-xs text-slate-400">{doc.file_type}</td>
-                    <td className="px-4 py-3 text-xs text-slate-400">
+                    <td className="px-4 py-3 text-xs uppercase text-zinc-400">{doc.file_type}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-400">
                       {formatBytes(doc.file_size)}
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-300">{doc.chunk_count}</td>
+                    <td className="px-4 py-3 text-xs text-zinc-300">{doc.chunk_count}</td>
                     <td className="px-4 py-3">
                       <span
-                        className={`inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
+                        className={`inline-block rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
                           doc.status === 'failed'
                             ? 'bg-rose-500/20 text-rose-300'
                             : 'bg-emerald-500/20 text-emerald-300'
@@ -335,7 +335,7 @@ export function DocumentsPage() {
                         {doc.status}
                       </span>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-400">
+                    <td className="px-4 py-3 text-xs text-zinc-400">
                       {new Date(doc.created_at).toLocaleDateString()}
                     </td>
                     <td className="px-4 py-3 text-right">
@@ -346,7 +346,7 @@ export function DocumentsPage() {
                             title="Use in new chat"
                             aria-label={`Attach ${doc.filename} to chat`}
                             onClick={() => void handleAttachToNewChat(doc.id, doc.filename)}
-                            className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-emerald-300"
+                            className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-emerald-300"
                           >
                             <MessageSquarePlus className="h-4 w-4" />
                           </button>
@@ -357,7 +357,7 @@ export function DocumentsPage() {
                               type="button"
                               aria-label={`Download ${doc.filename}`}
                               onClick={() => void documentsApi.download(doc.id, doc.filename)}
-                              className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-sky-300"
+                              className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-indigo-300"
                             >
                               <Download className="h-4 w-4" />
                             </button>
@@ -366,7 +366,7 @@ export function DocumentsPage() {
                                 type="button"
                                 aria-label={`Retry ${doc.filename}`}
                                 onClick={() => retryMutation.mutate(doc.id)}
-                                className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-amber-300"
+                                className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-amber-300"
                               >
                                 <RefreshCw className="h-4 w-4" />
                               </button>
@@ -377,7 +377,7 @@ export function DocumentsPage() {
                           type="button"
                           aria-label={`Delete ${doc.filename}`}
                           onClick={() => deleteMutation.mutate(doc.id)}
-                          className="rounded p-1.5 text-slate-400 hover:bg-slate-800 hover:text-rose-400"
+                          className="rounded-lg p-1.5 text-zinc-400 transition hover:bg-zinc-800 hover:text-rose-400"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>

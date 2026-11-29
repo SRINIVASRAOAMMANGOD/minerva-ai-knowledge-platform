@@ -33,22 +33,22 @@ export function ProfilePage() {
   };
 
   return (
-    <div className="h-full overflow-y-auto p-6">
-      <div className="mx-auto max-w-lg rounded-2xl border border-slate-800 bg-slate-900 p-6">
-        <h1 className="text-lg font-semibold text-slate-100">Profile & Settings</h1>
-        <p className="mt-1 text-xs text-slate-400">
+    <div className="h-full overflow-y-auto bg-zinc-950 p-6 lg:p-8">
+      <div className="mx-auto max-w-lg rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-6">
+        <h1 className="text-xl font-semibold tracking-tight text-white">Profile &amp; Settings</h1>
+        <p className="mt-1 text-xs text-zinc-400">
           Member since {new Date(user.created_at).toLocaleDateString()}
         </p>
 
         {message && (
-          <div className="mt-4 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
+          <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-300">
             {message}
           </div>
         )}
         {error && (
           <div
             role="alert"
-            className="mt-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+            className="mt-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
           >
             {error}
           </div>
@@ -56,7 +56,7 @@ export function ProfilePage() {
 
         <form onSubmit={(e) => void handleSubmit(e)} className="mt-5 space-y-4">
           <div>
-            <label htmlFor="profileName" className="mb-1 block text-xs font-medium text-slate-300">
+            <label htmlFor="profileName" className="mb-1 block text-xs font-medium text-zinc-300">
               Full Name
             </label>
             <input
@@ -64,12 +64,12 @@ export function ProfilePage() {
               type="text"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-indigo-500 focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="profileEmail" className="mb-1 block text-xs font-medium text-slate-300">
+            <label htmlFor="profileEmail" className="mb-1 block text-xs font-medium text-zinc-300">
               Email
             </label>
             <input
@@ -78,14 +78,14 @@ export function ProfilePage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-indigo-500 focus:outline-none"
             />
           </div>
 
           <button
             type="submit"
             disabled={saving}
-            className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
+            className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
           >
             {saving ? 'Saving...' : 'Save Changes'}
           </button>

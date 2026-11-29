@@ -20,10 +20,11 @@ import { useAuth } from '../contexts/AuthContext';
 
 interface SidebarProps {
   isOpen: boolean;
+  collapsed?: boolean;
   onClose: () => void;
 }
 
-export function Sidebar({ isOpen, onClose }: SidebarProps) {
+export function Sidebar({ isOpen, collapsed = false, onClose }: SidebarProps) {
   const { user, isGuest, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -79,37 +80,32 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
     <>
       {isOpen && (
         <div
-          className="fixed inset-0 z-30 bg-black/60 lg:hidden"
+          className="fixed inset-0 z-30 bg-black/70 backdrop-blur-xs lg:hidden"
           onClick={onClose}
           aria-hidden="true"
         />
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-slate-800 bg-slate-900 transition-transform duration-200 lg:static lg:translate-x-0 ${
-          isOpen ? 'translate-x-0' : '-translate-x-full'
-        }`}
+        className={`fixed inset-y-0 left-0 z-40 flex flex-col border-r border-white/[0.06] bg-zinc-900/95 backdrop-blur-xl transition-all duration-200 lg:static ${
+          isOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
+        } ${collapsed ? 'lg:w-0 lg:overflow-hidden lg:border-r-0' : 'w-68'}`}
       >
-        {/* Branding */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-4 py-3.5">
+        {/* Mobile Header */}
+        <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 lg:hidden">
           <Link to="/chat" className="flex items-center gap-2.5" onClick={onClose}>
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-500/20 text-sky-400">
-              <Sparkles className="h-4 w-4" />
-            </div>
-            <div>
-              <div className="text-sm font-semibold text-slate-100">DevDocs RAG</div>
-              <div className="text-[11px] text-slate-400">
-                {isGuest ? 'Guest Session' : 'Knowledge Platform'}
-              </div>
-            </div>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white">
+              <Sparkles className="h-3.5 w-3.5" />
+            </span>
+            <span className="text-sm font-semibold text-zinc-100">DevDocs RAG</span>
           </Link>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close navigation"
-            className="rounded-md p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 lg:hidden"
+            className="rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
@@ -119,9 +115,9 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             type="button"
             onClick={() => createMutation.mutate()}
             disabled={createMutation.isPending}
-            className="flex w-full items-center justify-center gap-2 rounded-lg bg-sky-600 px-3 py-2 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-white/[0.1] bg-zinc-800/80 px-3 py-2 text-xs font-medium text-zinc-100 shadow-xs transition hover:border-white/[0.18] hover:bg-zinc-800 disabled:opacity-50"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5 text-indigo-400" />
             New Conversation
           </button>
         </div>
@@ -129,27 +125,27 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         {/* Search */}
         <div className="px-3 pb-2">
           <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-slate-500" />
+            <Search className="pointer-events-none absolute left-2.5 top-2.5 h-3.5 w-3.5 text-zinc-500" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search conversations..."
               aria-label="Search conversations"
-              className="w-full rounded-lg border border-slate-800 bg-slate-950 py-1.5 pl-8 pr-3 text-xs text-slate-200 placeholder-slate-500 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.06] bg-zinc-950/70 py-1.5 pl-8 pr-3 text-xs text-zinc-200 placeholder-zinc-500 transition focus:border-indigo-500/60 focus:outline-none"
             />
           </div>
         </div>
 
         {/* Conversation History */}
         <div className="flex-1 overflow-y-auto px-2 py-1">
-          <div className="px-2 py-1 text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            Conversations
+          <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+            Recent Chats
           </div>
           {isLoading ? (
-            <div className="px-2 py-3 text-xs text-slate-500">Loading conversations...</div>
+            <div className="px-2.5 py-3 text-xs text-zinc-500">Loading conversations...</div>
           ) : conversations.length === 0 ? (
-            <div className="px-2 py-3 text-xs text-slate-500">No conversations yet.</div>
+            <div className="px-2.5 py-3 text-xs text-zinc-500">No conversations yet.</div>
           ) : (
             <ul className="space-y-0.5">
               {conversations.map((conv) => {
@@ -171,12 +167,12 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                           value={editTitle}
                           onChange={(e) => setEditTitle(e.target.value)}
                           autoFocus
-                          className="w-full rounded border border-sky-500 bg-slate-950 px-2 py-1 text-xs text-slate-100 focus:outline-none"
+                          className="w-full rounded-lg border border-indigo-500 bg-zinc-950 px-2 py-1 text-xs text-zinc-100 focus:outline-none"
                         />
                         <button
                           type="submit"
                           aria-label="Save title"
-                          className="rounded p-1 text-emerald-400 hover:bg-slate-800"
+                          className="rounded-lg p-1 text-emerald-400 hover:bg-zinc-800"
                         >
                           <Check className="h-3.5 w-3.5" />
                         </button>
@@ -186,13 +182,17 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                         <Link
                           to={`/chat/${conv.id}`}
                           onClick={onClose}
-                          className={`flex flex-1 items-center gap-2 truncate rounded-lg px-2.5 py-2 text-xs transition ${
+                          className={`flex flex-1 items-center gap-2 truncate rounded-xl px-2.5 py-2 text-xs transition ${
                             active
-                              ? 'bg-slate-800 font-medium text-sky-300'
-                              : 'text-slate-300 hover:bg-slate-800/60'
+                              ? 'bg-zinc-800/90 font-medium text-white'
+                              : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
                           }`}
                         >
-                          <MessageSquare className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                          <MessageSquare
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              active ? 'text-indigo-400' : 'text-zinc-500'
+                            }`}
+                          />
                           <span className="truncate">{conv.title}</span>
                         </Link>
                         <button
@@ -202,7 +202,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                             setEditingId(conv.id);
                             setEditTitle(conv.title);
                           }}
-                          className="hidden rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-100 group-hover:block"
+                          className="hidden rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-zinc-100 group-hover:block"
                         >
                           <Pencil className="h-3 w-3" />
                         </button>
@@ -210,7 +210,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
                           type="button"
                           aria-label={`Delete ${conv.title}`}
                           onClick={() => deleteMutation.mutate(conv.id)}
-                          className="hidden rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-rose-400 group-hover:block"
+                          className="hidden rounded-lg p-1 text-zinc-400 hover:bg-zinc-800 hover:text-rose-400 group-hover:block"
                         >
                           <Trash2 className="h-3 w-3" />
                         </button>
@@ -224,30 +224,30 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
         </div>
 
         {/* Navigation & Profile Footer */}
-        <div className="border-t border-slate-800 p-2 space-y-1">
+        <div className="space-y-0.5 border-t border-white/[0.06] p-2">
           <Link
             to="/documents"
             onClick={onClose}
-            className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+            className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
               location.pathname === '/documents'
-                ? 'bg-slate-800 text-sky-300'
-                : 'text-slate-300 hover:bg-slate-800/60'
+                ? 'bg-zinc-800/90 text-white'
+                : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
             }`}
           >
-            <FileText className="h-4 w-4" />
+            <FileText className="h-4 w-4 text-zinc-400" />
             Document Library
           </Link>
 
           <Link
             to="/usage"
             onClick={onClose}
-            className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+            className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
               location.pathname === '/usage'
-                ? 'bg-slate-800 text-sky-300'
-                : 'text-slate-300 hover:bg-slate-800/60'
+                ? 'bg-zinc-800/90 text-white'
+                : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
             }`}
           >
-            <BarChart3 className="h-4 w-4" />
+            <BarChart3 className="h-4 w-4 text-zinc-400" />
             Usage &amp; Quotas
           </Link>
 
@@ -255,28 +255,28 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
             <Link
               to="/profile"
               onClick={onClose}
-              className={`flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition ${
+              className={`flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
                 location.pathname === '/profile'
-                  ? 'bg-slate-800 text-sky-300'
-                  : 'text-slate-300 hover:bg-slate-800/60'
+                  ? 'bg-zinc-800/90 text-white'
+                  : 'text-zinc-400 hover:bg-zinc-800/50 hover:text-zinc-200'
               }`}
             >
-              <Settings className="h-4 w-4" />
+              <Settings className="h-4 w-4 text-zinc-400" />
               <span className="truncate">{user.full_name || user.email}</span>
             </Link>
           ) : (
-            <div className="flex gap-1.5 px-1 py-1">
+            <div className="flex gap-1.5 px-1 py-1.5">
               <Link
                 to="/login"
                 onClick={onClose}
-                className="flex-1 rounded-lg border border-slate-700 py-1.5 text-center text-xs font-medium text-slate-200 hover:bg-slate-800"
+                className="flex-1 rounded-xl border border-white/[0.08] py-1.5 text-center text-xs font-medium text-zinc-200 transition hover:bg-zinc-800"
               >
                 Sign In
               </Link>
               <Link
                 to="/register"
                 onClick={onClose}
-                className="flex-1 rounded-lg bg-sky-600/20 py-1.5 text-center text-xs font-medium text-sky-300 hover:bg-sky-600/30"
+                className="flex-1 rounded-xl bg-indigo-500/20 py-1.5 text-center text-xs font-medium text-indigo-300 transition hover:bg-indigo-500/30"
               >
                 Register
               </Link>
@@ -286,7 +286,7 @@ export function Sidebar({ isOpen, onClose }: SidebarProps) {
           <button
             type="button"
             onClick={() => void handleLogout()}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-slate-800/60 hover:text-rose-300"
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-zinc-400 transition hover:bg-zinc-800/50 hover:text-rose-300"
           >
             <LogOut className="h-4 w-4" />
             {isGuest ? 'End Guest Session' : 'Logout'}

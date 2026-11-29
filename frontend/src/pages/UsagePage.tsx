@@ -16,7 +16,7 @@ export function UsagePage() {
   });
 
   if (usageLoading) {
-    return <div className="p-6 text-sm text-slate-400">Loading usage &amp; quota details...</div>;
+    return <div className="p-6 text-sm text-zinc-400">Loading usage &amp; quota details...</div>;
   }
 
   if (!usage) {
@@ -31,11 +31,11 @@ export function UsagePage() {
     : 0;
 
   return (
-    <div className="h-full overflow-y-auto p-6">
+    <div className="h-full overflow-y-auto bg-zinc-950 p-6 lg:p-8">
       <div className="mx-auto max-w-5xl space-y-6">
         <div>
-          <h1 className="text-xl font-semibold text-slate-100">Usage &amp; Quotas</h1>
-          <p className="text-xs text-slate-400">
+          <h1 className="text-2xl font-semibold tracking-tight text-white">Usage &amp; Quotas</h1>
+          <p className="mt-1 text-xs text-zinc-400">
             {usage.actor_type === 'guest'
               ? 'Guest session usage (temporary free-tier quota).'
               : 'Registered account usage and spending limits.'}
@@ -44,62 +44,62 @@ export function UsagePage() {
 
         {/* Quota Summary Cards */}
         <div className="grid gap-4 md:grid-cols-3">
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-4">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Free Requests Used</span>
-              <BarChart3 className="h-4 w-4 text-sky-400" />
+              <BarChart3 className="h-4 w-4 text-indigo-400" />
             </div>
-            <div className="mt-2 text-2xl font-semibold text-slate-100">
+            <div className="mt-2 text-2xl font-semibold text-white">
               {usage.requests_used} / {usage.requests_limit}
             </div>
-            <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+            <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
               <div
-                className={`h-full ${pct >= 100 ? 'bg-rose-500' : 'bg-sky-500'}`}
+                className={`h-full transition-all ${pct >= 100 ? 'bg-rose-500' : 'bg-indigo-500'}`}
                 style={{ width: `${pct}%` }}
               />
             </div>
-            <div className="mt-2 text-xs text-slate-400">
+            <div className="mt-2 text-xs text-zinc-400">
               {usage.requests_remaining} remaining
               {usage.reset_at && ` • Session expires ${new Date(usage.reset_at).toLocaleTimeString()}`}
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-4">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Total Tokens Consumed</span>
               <Cpu className="h-4 w-4 text-emerald-400" />
             </div>
-            <div className="mt-2 text-2xl font-semibold text-slate-100">
+            <div className="mt-2 text-2xl font-semibold text-white">
               {usage.total_tokens.toLocaleString()}
             </div>
-            <div className="mt-2 text-xs text-slate-400">
+            <div className="mt-2 text-xs text-zinc-400">
               Across {usage.by_model.length} model(s)
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-            <div className="flex items-center justify-between text-xs text-slate-400">
+          <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-4">
+            <div className="flex items-center justify-between text-xs text-zinc-400">
               <span>Paid Model Spending</span>
               <ShieldAlert className="h-4 w-4 text-amber-400" />
             </div>
-            <div className="mt-2 text-2xl font-semibold text-slate-100">
+            <div className="mt-2 text-2xl font-semibold text-white">
               ${usage.paid_spend_usd.toFixed(4)}
               {usage.actor_type === 'user' && (
-                <span className="text-sm font-normal text-slate-400">
+                <span className="text-sm font-normal text-zinc-400">
                   {' '}
                   / ${usage.paid_budget_usd.toFixed(2)}
                 </span>
               )}
             </div>
             {usage.actor_type === 'user' ? (
-              <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
+              <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
                 <div
-                  className={`h-full ${paidPct >= 100 ? 'bg-rose-500' : 'bg-amber-500'}`}
+                  className={`h-full transition-all ${paidPct >= 100 ? 'bg-rose-500' : 'bg-amber-500'}`}
                   style={{ width: `${paidPct}%` }}
                 />
               </div>
             ) : (
-              <div className="mt-2 text-xs text-slate-400">
+              <div className="mt-2 text-xs text-zinc-400">
                 Paid models are disabled for guest sessions.
               </div>
             )}
@@ -107,16 +107,16 @@ export function UsagePage() {
         </div>
 
         {/* Available Models */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-100">Approved Models</h2>
+        <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-5">
+          <h2 className="mb-3 text-sm font-semibold text-zinc-100">Approved Models</h2>
           <div className="grid gap-3 md:grid-cols-3">
             {(modelsData?.models || []).map((m) => (
               <div
                 key={m.id}
-                className="rounded-lg border border-slate-800 bg-slate-950 p-3 text-xs"
+                className="rounded-xl border border-white/[0.06] bg-zinc-950/70 p-3.5 text-xs"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-medium text-slate-100">{m.display_name}</span>
+                  <span className="font-medium text-zinc-100">{m.display_name}</span>
                   <span
                     className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
                       m.is_free
@@ -127,8 +127,8 @@ export function UsagePage() {
                     {m.is_free ? 'FREE' : m.category.toUpperCase()}
                   </span>
                 </div>
-                <p className="mt-1 text-slate-400">{m.description}</p>
-                <div className="mt-2 text-[11px] text-slate-500">
+                <p className="mt-1.5 text-zinc-400">{m.description}</p>
+                <div className="mt-2 text-[11px] text-zinc-500">
                   {m.eligible ? 'Available for your account' : 'Sign in required'}
                 </div>
               </div>
@@ -137,14 +137,14 @@ export function UsagePage() {
         </div>
 
         {/* Usage by Model */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-100">Usage by Model</h2>
+        <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-5">
+          <h2 className="mb-3 text-sm font-semibold text-zinc-100">Usage by Model</h2>
           {usage.by_model.length === 0 ? (
-            <p className="text-xs text-slate-400">No requests recorded yet.</p>
+            <p className="text-xs text-zinc-400">No requests recorded yet.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-slate-400">
+                <thead className="border-b border-white/[0.06] text-zinc-400">
                   <tr>
                     <th className="py-2 pr-4">Model</th>
                     <th className="py-2 pr-4">Tier</th>
@@ -153,14 +153,14 @@ export function UsagePage() {
                     <th className="py-2">Est. Cost</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800 text-slate-200">
+                <tbody className="divide-y divide-white/[0.06] text-zinc-200">
                   {usage.by_model.map((row) => (
                     <tr key={row.model_id}>
-                      <td className="py-2 pr-4 font-medium">{row.model_id}</td>
-                      <td className="py-2 pr-4 uppercase">{row.pricing_tier}</td>
-                      <td className="py-2 pr-4">{row.requests}</td>
-                      <td className="py-2 pr-4">{row.total_tokens.toLocaleString()}</td>
-                      <td className="py-2">${row.estimated_cost.toFixed(6)}</td>
+                      <td className="py-2.5 pr-4 font-medium">{row.model_id}</td>
+                      <td className="py-2.5 pr-4 uppercase">{row.pricing_tier}</td>
+                      <td className="py-2.5 pr-4">{row.requests}</td>
+                      <td className="py-2.5 pr-4">{row.total_tokens.toLocaleString()}</td>
+                      <td className="py-2.5">${row.estimated_cost.toFixed(6)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -171,8 +171,8 @@ export function UsagePage() {
 
         {/* OpenRouter Account Info (if available) */}
         {usage.openrouter_account && (
-          <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 text-xs text-slate-400">
-            <div className="font-semibold text-slate-200">
+          <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/50 p-4 text-xs text-zinc-400">
+            <div className="font-semibold text-zinc-200">
               OpenRouter Account-Wide Usage (Shared Platform API Key — Not Your Personal Quota)
             </div>
             <div className="mt-1 space-y-1">
@@ -193,14 +193,14 @@ export function UsagePage() {
         )}
 
         {/* Recent History */}
-        <div className="rounded-xl border border-slate-800 bg-slate-900 p-4">
-          <h2 className="mb-3 text-sm font-semibold text-slate-100">Recent Usage History</h2>
+        <div className="rounded-2xl border border-white/[0.08] bg-zinc-900/70 p-5">
+          <h2 className="mb-3 text-sm font-semibold text-zinc-100">Recent Usage History</h2>
           {usage.history.length === 0 ? (
-            <p className="text-xs text-slate-400">No usage history yet.</p>
+            <p className="text-xs text-zinc-400">No usage history yet.</p>
           ) : (
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-slate-800 text-slate-400">
+                <thead className="border-b border-white/[0.06] text-zinc-400">
                   <tr>
                     <th className="py-2 pr-3">Model</th>
                     <th className="py-2 pr-3">Status</th>
@@ -209,11 +209,11 @@ export function UsagePage() {
                     <th className="py-2">Time</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800 text-slate-300">
+                <tbody className="divide-y divide-white/[0.06] text-zinc-300">
                   {usage.history.map((h) => (
                     <tr key={h.id}>
-                      <td className="py-2 pr-3">{h.model_id}</td>
-                      <td className="py-2 pr-3">
+                      <td className="py-2.5 pr-3">{h.model_id}</td>
+                      <td className="py-2.5 pr-3">
                         <span
                           className={
                             h.status === 'success' ? 'text-emerald-400' : 'text-rose-400'
@@ -222,11 +222,11 @@ export function UsagePage() {
                           {h.status}
                         </span>
                       </td>
-                      <td className="py-2 pr-3">{h.total_tokens}</td>
-                      <td className="py-2 pr-3">
+                      <td className="py-2.5 pr-3">{h.total_tokens}</td>
+                      <td className="py-2.5 pr-3">
                         ${h.estimated_cost.toFixed(6)} ({h.cost_source})
                       </td>
-                      <td className="py-2">{new Date(h.created_at).toLocaleString()}</td>
+                      <td className="py-2.5">{new Date(h.created_at).toLocaleString()}</td>
                     </tr>
                   ))}
                 </tbody>

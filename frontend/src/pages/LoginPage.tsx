@@ -43,22 +43,22 @@ export function LoginPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
-      <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900 p-8 shadow-xl">
+    <div className="ambient-mesh flex min-h-screen items-center justify-center bg-zinc-950 px-4">
+      <div className="w-full max-w-md rounded-3xl border border-white/[0.1] bg-zinc-900/90 p-8 shadow-2xl backdrop-blur-xl">
         <div className="mb-6 flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/20 text-sky-400">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-violet-500 to-rose-500 text-white shadow-sm">
             <Sparkles className="h-5 w-5" />
           </div>
           <div>
-            <h1 className="text-xl font-semibold text-slate-100">Sign in to DevDocs RAG</h1>
-            <p className="text-xs text-slate-400">Access your documents and conversations</p>
+            <h1 className="text-xl font-semibold tracking-tight text-white">Sign in to DevDocs RAG</h1>
+            <p className="text-xs text-zinc-400">Access your documents and conversations</p>
           </div>
         </div>
 
         {(sessionExpiredMessage || error) && (
           <div
             role="alert"
-            className="mb-4 rounded-lg border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
+            className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300"
           >
             {error || sessionExpiredMessage}
           </div>
@@ -66,7 +66,7 @@ export function LoginPage() {
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div>
-            <label htmlFor="email" className="mb-1 block text-xs font-medium text-slate-300">
+            <label htmlFor="email" className="mb-1 block text-xs font-medium text-zinc-300">
               Email
             </label>
             <input
@@ -75,13 +75,13 @@ export function LoginPage() {
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
               placeholder="you@example.com"
             />
           </div>
 
           <div>
-            <label htmlFor="password" className="mb-1 block text-xs font-medium text-slate-300">
+            <label htmlFor="password" className="mb-1 block text-xs font-medium text-zinc-300">
               Password
             </label>
             <input
@@ -90,7 +90,7 @@ export function LoginPage() {
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 focus:border-sky-500 focus:outline-none"
+              className="w-full rounded-xl border border-white/[0.08] bg-zinc-950 px-3 py-2.5 text-sm text-zinc-100 placeholder-zinc-500 focus:border-indigo-500 focus:outline-none"
               placeholder="••••••••"
             />
           </div>
@@ -98,30 +98,30 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-lg bg-sky-600 py-2.5 text-sm font-medium text-white transition hover:bg-sky-500 disabled:opacity-50"
+            className="w-full rounded-xl bg-indigo-600 py-2.5 text-sm font-medium text-white transition hover:bg-indigo-500 disabled:opacity-50"
           >
             {submitting ? 'Signing in...' : 'Sign In'}
           </button>
         </form>
 
-        <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
-          <div className="h-px flex-1 bg-slate-800" />
+        <div className="my-5 flex items-center gap-3 text-xs text-zinc-500">
+          <div className="h-px flex-1 bg-white/[0.08]" />
           <span>or</span>
-          <div className="h-px flex-1 bg-slate-800" />
+          <div className="h-px flex-1 bg-white/[0.08]" />
         </div>
 
         <button
           type="button"
           onClick={() => void handleGuest()}
           disabled={submitting}
-          className="w-full rounded-lg border border-slate-700 bg-slate-800/60 py-2.5 text-sm font-medium text-slate-200 transition hover:bg-slate-800 disabled:opacity-50"
+          className="w-full rounded-xl border border-white/[0.08] bg-zinc-800/60 py-2.5 text-sm font-medium text-zinc-200 transition hover:bg-zinc-800 disabled:opacity-50"
         >
           Continue as Guest
         </button>
 
-        <p className="mt-6 text-center text-xs text-slate-400">
+        <p className="mt-6 text-center text-xs text-zinc-400">
           Don&apos;t have an account?{' '}
-          <Link to="/register" className="text-sky-400 hover:underline">
+          <Link to="/register" className="text-indigo-400 hover:underline">
             Create one
           </Link>
         </p>
