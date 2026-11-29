@@ -48,8 +48,8 @@ export function LoginPage() {
         <div className="mb-6 flex items-center gap-3">
           <BrandLogo size={40} />
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-white">Sign in to DevDocs RAG</h1>
-            <p className="text-xs text-zinc-400">Access your documents and conversations</p>
+            <h1 className="text-xl font-semibold tracking-tight text-white">Sign in to MINERVA</h1>
+            <p className="text-xs text-zinc-400">Multi-Domain AI Knowledge Platform</p>
           </div>
         </div>
 

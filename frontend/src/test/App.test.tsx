@@ -142,7 +142,7 @@ describe('Phase 9 React Frontend', () => {
   it('redirects to login if automatic guest initialization fails', async () => {
     vi.mocked(authApi.startGuestSession).mockRejectedValueOnce(new Error('503'));
     renderApp('/chat');
-    expect(await screen.findByText('Sign in to DevDocs RAG')).toBeInTheDocument();
+    expect(await screen.findByText('Sign in to MINERVA')).toBeInTheDocument();
   });
 
   it('uploads and attaches a document through the chat plus button', async () => {
@@ -191,7 +191,7 @@ describe('Phase 9 React Frontend', () => {
     vi.mocked(authApi.login).mockRejectedValueOnce(new Error('Invalid email or password.'));
 
     renderApp('/login');
-    await screen.findByText('Sign in to DevDocs RAG');
+    await screen.findByText('Sign in to MINERVA');
 
     await user.type(screen.getByLabelText('Email'), 'alice@example.com');
     await user.type(screen.getByLabelText('Password'), 'WrongPass123!');
@@ -234,7 +234,7 @@ describe('Phase 9 React Frontend', () => {
     });
 
     renderApp('/register');
-    await screen.findByText('Create your account');
+    await screen.findByText('Create your MINERVA account');
 
     await user.type(screen.getByLabelText('Full Name (optional)'), 'Bob');
     await user.type(screen.getByLabelText('Email'), 'bob@example.com');

@@ -38,8 +38,8 @@ export function RegisterPage() {
         <div className="mb-6 flex items-center gap-3">
           <BrandLogo size={40} />
           <div>
-            <h1 className="text-xl font-semibold tracking-tight text-white">Create your account</h1>
-            <p className="text-xs text-zinc-400">Save documents and conversation history</p>
+            <h1 className="text-xl font-semibold tracking-tight text-white">Create your MINERVA account</h1>
+            <p className="text-xs text-zinc-400">Intelligence beyond information.</p>
           </div>
         </div>
 

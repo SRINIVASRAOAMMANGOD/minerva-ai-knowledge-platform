@@ -1,703 +1,143 @@
-# Developer Onboarding Assistant
+# MINERVA
 
-A lightweight Retrieval-Augmented Generation (RAG) application that allows users to upload documents and ask questions grounded in those documents.
+**Intelligence beyond information.**
+*Multi-Domain AI Knowledge Platform*
 
-The project was built to learn and understand the complete RAG pipeline through hands-on implementation using FastAPI, Streamlit, ChromaDB, Embedding APIs, and OpenRouter.
+MINERVA is a full-stack Retrieval-Augmented Generation (RAG) knowledge platform that enables users to upload, organize, and converse with documents across multiple domains using context-aware AI, strict tenant isolation, and real-time usage governance.
 
----
-
-# Features
-
-* Upload PDF, TXT, and Markdown files
-* Automatic text extraction
-* Recursive document chunking (with text cleaning & structure-aware separators)
-* Embedding generation via Embedding API
-* Qdrant vector storage with tenant ownership filtering
-* Semantic search retrieval + hybrid lexical/vector reranking & deduplication
-* Bounded context construction & grounded LLM question answering via OpenRouter
-* Conversation-aware RAG, paginated message/document history, and conversation-document associations
-* Approved OpenRouter model selection per conversation, atomic quota enforcement, and Usage Dashboard (`/usage`)
-* Source citations
-* Duplicate document prevention
-* Retrieval debugging
-* Hallucination prevention
-* Latency measurement
+Originally started as a Developer Onboarding Assistant, MINERVA has evolved into a general-purpose document intelligence platform supporting engineering, academic, business, legal, personal, and custom knowledge workflows.
 
 ---
 
-# Architecture
+## Problem & Solution
+
+- **Problem:** Generic AI chat tools lack grounding in private documents, mix unrelated files across conversations, and offer little control over model selection, costs, or data retention.
+- **Solution:** MINERVA pairs tenant-isolated vector retrieval (Qdrant Cloud) and persistent cloud file storage (Supabase Storage) with conversation-scoped document attachments, category-specific system prompts, approved OpenRouter model selection, and atomic request/spend quotas.
+
+---
+
+## Key Features
+
+- **Multi-Domain Document Intelligence:** Select from 6 document categories (*Technical / Engineering*, *Academic / Educational*, *Business / Professional*, *Legal / Policies / Regulations*, *General / Personal Documents*, and *Others* with custom purpose descriptions) to tailor AI system prompts without re-embedding.
+- **Multi-File Upload & Live Stages:** Upload multiple `.pdf`, `.txt`, and `.md` files simultaneously with real backend stage tracking (`Uploading` → `Extracting` → `Chunking` → `Embedding` → `Indexing` → `Completed` / `Failed`) and per-file retry.
+- **Conversation-Scoped Knowledge:** Attach or detach documents per conversation, combine multiple document categories in one chat, and preserve conversation state across navigation.
+- **Guest & Registered Workspaces:** Instant guest access with 30-minute expiration, fresh session on page refresh, and automated 5-minute cleanup; persistent libraries, downloads, and history for registered users.
+- **Model Selection & Quota Governance:** Switch between administrator-approved OpenRouter models per conversation with atomic PostgreSQL quota enforcement and a live Usage & Quotas dashboard (`/usage`).
+- **Grounded Answers with Citations:** Hybrid vector + lexical reranking, cosine-distance threshold filtering, bounded history, and `[Source: ...]` citations.
+
+---
+
+## Supported Domains
+
+| Category | Tailored AI Behavior |
+|---|---|
+| **Technical / Engineering** | Architecture, codebases, APIs, configuration, and troubleshooting |
+| **Academic / Educational** | Step-by-step teaching, structured explanations, and exam prep |
+| **Business / Professional** | Executive summaries, report analysis, KPIs, and business terminology |
+| **Legal / Policies / Regulations** | Clause and compliance explanations with informational-only disclaimers |
+| **General / Personal Documents** | Summarization, information extraction, and direct document Q&A |
+| **Others** | Custom system guidance built from your sanitized purpose description |
+
+---
+
+## Architecture
 
 ```text
-User Question
-      ↓
-Embedding API
-      ↓
-Semantic Search (ChromaDB)
-      ↓
-Relevant Chunks Retrieved
-      ↓
-Context Creation
-      ↓
-OpenRouter LLM
-      ↓
-Final Answer + Sources
+React Frontend (Vite / Vercel)
+        │  HTTPS (HttpOnly Cookies / Bearer JWT)
+        ▼
+FastAPI Backend (Uvicorn / Render)
+   ├──▶ Supabase PostgreSQL   (Users, Guest Sessions, Documents, Conversations, Usage)
+   ├──▶ Supabase Storage      (Private 'RAG' Bucket for Registered Users)
+   ├──▶ Qdrant Cloud          ('developer_docs', 1536-dim Cosine + Payload Indexes)
+   └──▶ OpenRouter API        (Embeddings & Approved Chat Models)
 ```
 
 ---
 
-# Tech Stack
+## Technology Stack
 
-## Backend
-
-* FastAPI
-
-## Frontend
-
-* React + TypeScript + Vite + Tailwind CSS + TanStack Query (`frontend/`)
-* Streamlit (`app.py`, preserved for backward compatibility)
-
-### Running Both Frontends Locally
-
-1. Start the FastAPI backend:
-   ```bash
-   uvicorn app.main:app --reload --port 8000
-   ```
-2. Start the React frontend:
-   ```bash
-   cd frontend
-   cp .env.example .env
-   npm install
-   npm run dev
-   ```
-   Open `http://localhost:5173`.
-3. (Optional) Start the legacy Streamlit frontend:
-   ```bash
-   streamlit run app.py
-   ```
-
-## Vector Database
-
-* Qdrant (primary, with tenant-isolated payload filtering; local `data/qdrant/` in dev, remote Qdrant Cloud/Server in production)
-* ChromaDB (preserved as read-only migration source via `python -m scripts.migrate_chroma_to_qdrant`)
-
-## Embeddings
-
-* Embedding API (OpenAI/OpenRouter Compatible)
-
-## LLM
-
-* OpenRouter
-
-## PDF Processing
-
-* PyPDF
-
-## Chunking
-
-* LangChain RecursiveCharacterTextSplitter
+- **Frontend:** React 18, TypeScript, Vite 6, Tailwind CSS 4, TanStack Query, React Router 6, Axios
+- **Backend:** Python 3.13, FastAPI, Uvicorn, SQLAlchemy 2.x, Alembic, Pydantic
+- **Databases & Storage:** Supabase PostgreSQL, Supabase Storage (`RAG` bucket), Qdrant Cloud (ChromaDB preserved read-only for migration)
+- **AI & Embeddings:** OpenRouter (`text-embedding-3-small` + approved chat models)
+- **Auth & Security:** Argon2id (`argon2-cffi`), PyJWT (`HS256`), `HttpOnly` cookies, PostgreSQL advisory locks
+- **Legacy UI:** Streamlit (`app.py`, preserved for guest-only backward compatibility)
 
 ---
 
-# Project Structure
+## Installation & Local Setup
 
-```text
-Developer Onboarding Assistant/
-│
-├── api.py
-├── app.py
-├── requirements.txt
-├── .env
-│
-├── data/
-│   ├── uploads/
-│   └── chroma/
-│
-└── rag/
-    ├── chain.py
-    ├── documents.py
-    ├── embeddings.py
-    ├── store.py
-    └── config.py
-```
-
----
-
-# File Responsibilities
-
-## api.py
-
-FastAPI backend.
-
-Responsibilities:
-
-* File upload endpoint
-* Question answering endpoint
-* Health check endpoint
-
-### Interactive API Documentation Routes
-
-* **Swagger UI** (interactive documentation to test the endpoints directly from the browser):
-  - URL: `http://localhost:8000/docs`
-* **ReDoc** (clean, responsive 3-column API specification documentation):
-  - URL: `http://localhost:8000/redoc`
-* **OpenAPI Schema** (the raw OpenAPI spec in JSON format):
-  - URL: `http://localhost:8000/openapi.json`
-
-### API Endpoints
-
-* **`GET /`**
-  - **Description**: Welcome health check message confirming the API is running.
-  - **Response**: `{"message": "Developer Onboarding Assistant API Running"}`
-
-* **`GET /health`**
-  - **Description**: Backend service health status check.
-  - **Response**: `{"status": "ok"}`
-
-* **`POST /upload`**
-  - **Description**: Upload a PDF, TXT, or Markdown document. It parses, chunks, generates embeddings, and indexes the document in the vector store.
-  - **Request**: Multipart Form Data with `file` field.
-  - **Response**: `{"filename": "document.pdf", "chunks": 12, "message": "indexed"}`
-
-* **`POST /ask`**
-  - **Description**: Answer questions based on the uploaded documents using search and LLM context.
-  - **Request Body**:
-    ```json
-    {
-      "question": "What is RAG?"
-    }
-    ```
-  - **Response**:
-    ```json
-    {
-      "answer": "RAG stands for...",
-      "sources": ["document.pdf, page 1"]
-    }
-    ```
-
----
-
-## app.py
-
-Streamlit frontend.
-
-Responsibilities:
-
-* Upload files
-* Ask questions
-* Display answers
-* Display sources
-
----
-
-## rag/config.py
-
-Stores application configuration.
-
-Examples:
-
-* OpenRouter URL
-* OpenRouter model
-* Upload directory
-* Chroma directory
-* Score threshold
-
----
-
-## rag/documents.py
-
-Handles document loading and chunking.
-
-Responsibilities:
-
-* PDF text extraction
-* TXT loading
-* Markdown loading
-* Chunk generation
-
-Uses:
-
-```python
-RecursiveCharacterTextSplitter
-```
-
-instead of manual character slicing.
-
----
-
-## rag/embeddings.py
-
-Generates embeddings.
-
-Responsibilities:
-
-```text
-Text
- ↓
-Embedding API
- ↓
-Embedding Vector
-```
-
-Benefits:
-
-* No local embedding model
-* Lower memory usage
-* Faster deployment
-* Better cloud compatibility
-
----
-
-## rag/store.py
-
-Handles ChromaDB operations.
-
-Responsibilities:
-
-* Store chunks
-* Store embeddings
-* Semantic search
-* Duplicate prevention
-
-Functions:
-
-* add_documents()
-* search()
-
----
-
-## rag/chain.py
-
-Core RAG pipeline.
-
-Responsibilities:
-
-```text
-Question
- ↓
-Retrieve Chunks
- ↓
-Build Context
- ↓
-Call OpenRouter
- ↓
-Return Answer
-```
-
-This is the main orchestration layer.
-
----
-
-# RAG Workflow
-
-## 1. Upload Document
-
-```text
-PDF
- ↓
-Extract Text
- ↓
-Split Into Chunks
- ↓
-Generate Embeddings
- ↓
-Store In ChromaDB
-```
-
----
-
-## 2. Ask Question
-
-```text
-Question
- ↓
-Question Embedding
- ↓
-Vector Search
- ↓
-Relevant Chunks
- ↓
-Prompt Construction
- ↓
-LLM
- ↓
-Answer
-```
-
----
-
-# Problems Encountered & Solutions
-
-## Problem 1: Poor Chunking
-
-### Issue
-
-Initial implementation used manual character slicing.
-
-```python
-text[start:start+size]
-```
-
-Problems:
-
-* Words cut in half
-* Context broken
-* Poor retrieval quality
-
-### Solution
-
-Replaced with:
-
-```python
-RecursiveCharacterTextSplitter
-```
-
-### Benefits
-
-* Better chunk boundaries
-* Preserves context
-* Improved retrieval quality
-
----
-
-## Problem 2: Duplicate Indexing
-
-### Issue
-
-Uploading the same PDF multiple times created duplicate chunks.
-
-Example:
-
-```text
-Page 1
-Page 1
-Page 2
-Page 2
-```
-
-appeared during retrieval.
-
-### Solution
-
-Before indexing:
-
-```python
-collection.delete(
-    where={"source": doc["source"]}
-)
-```
-
-Then reinsert fresh chunks.
-
-### Result
-
-No duplicate chunks.
-
----
-
-## Problem 3: Retrieval Quality Debugging
-
-### Issue
-
-Could not determine why answers were incorrect.
-
-### Solution
-
-Added retrieval debugging.
-
-Example:
-
-```python
-print(source)
-print(distance)
-print(chunk_preview)
-```
-
-### Benefits
-
-* Inspect retrieved chunks
-* Verify semantic search
-* Debug incorrect answers
-
----
-
-## Problem 4: Deployment Memory Limit
-
-### Issue
-
-Render Free Tier provides:
-
-```text
-512 MB RAM
-```
-
-The SentenceTransformer model and Torch dependencies exceeded the available memory during startup.
-
-Result:
-
-```text
-Out of memory (used over 512Mi)
-```
-
-### Solution
-
-Replaced local embedding generation with an Embedding API.
-
-Before:
-
-```text
-Document
- ↓
-SentenceTransformer
- ↓
-Embeddings
-```
-
-After:
-
-```text
-Document
- ↓
-Embedding API
- ↓
-Embeddings
-```
-
-### Benefits
-
-* Lower RAM usage
-* Faster startup
-* Easier deployment on free hosting platforms
-* No local model downloads
-
----
-
-# Performance Measurements
-
-Measured Latency:
-
-```text
-Search: 0.07 sec
-LLM: 3.466 sec
-```
-
-Observation:
-
-```text
-Retrieval ≈ 2%
-LLM ≈ 98%
-```
-
-Conclusion:
-
-The primary latency comes from the LLM, not ChromaDB.
-
----
-
-# Hallucination Prevention
-
-Prompt includes:
-
-```text
-If the answer is not found in the context,
-say:
-
-"I do not know based on the uploaded documents."
-```
-
-Example:
-
-Question:
-
-```text
-What is AI?
-```
-
-Answer:
-
-```text
-I do not know based on the uploaded documents.
-```
-
-This prevents unsupported answers.
-
----
-
-# Current Status
-
-## P1 — Incorrect Answers (Solved)
-
-### Recursive Chunking
-
-Replaced manual chunking with `RecursiveCharacterTextSplitter` to preserve context and improve retrieval quality.
-
-### Retrieval Debugging
-
-Logged retrieved chunks, similarity scores, and sources to identify why incorrect answers were returned.
-
-### Duplicate Prevention
-
-Removed duplicate vectors/chunks that were polluting retrieval results.
-
-### Chroma Reset
-
-Reset collections during uploads to prevent old documents from contaminating new searches.
-
-### Retrieval Testing
-
-Tested different queries and analyzed retrieved context before changing prompts or models.
-
-### Hallucination Prevention
-
-Added `SCORE_THRESHOLD` filtering so low-confidence retrievals return "I don't know" instead of generating incorrect answers.
-
----
-
-## P2 — Latency (Solved)
-
-### Search Timing
-
-Measured vector search latency separately.
-
-### LLM Timing
-
-Measured OpenRouter response generation time separately.
-
-### Bottleneck Identification
-
-Identified that most delay came from LLM inference rather than ChromaDB retrieval, helping focus optimization efforts on the right component.
-
----
-
-
-## P3 — UI
-
-In Progress
-
-Planned:
-
-* Upload summary card
-* Document statistics
-* Automatic document summaries
-* Better source display
-
----
-
-# Future Improvements
-
-* Summary query handling
-* Metadata filtering
-* Page-level retrieval
-* Reranking
-* Hybrid search
-* Embedding caching
-* Query expansion
-* Streaming responses
-* Multi-user support
-* Authentication
-* Document deletion API
-* Cloud vector database deployment
-
----
-
-# How to Run Locally
-
-Follow these steps to run the backend API and frontend UI locally.
-
-## 1. Setup Virtual Environment and Install Dependencies
+### 1. Backend Setup
 
 ```bash
-# Create a virtual environment
 python -m venv .venv
-
-# Activate the virtual environment
-# On Windows:
-.venv\Scripts\activate
-# On macOS/Linux:
-source .venv/bin/activate
-
-# Install dependencies
+# Windows: .venv\Scripts\activate
+# macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
+pip install -r requirements-dev.txt
 ```
 
-## 2. Configure Environment Variables
+Copy `.env.example` to `.env` and configure your credentials (`OPENROUTER_API_KEY`, `JWT_SECRET_KEY`, `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_STORAGE_BUCKET`).
 
-Create a `.env` file in the project root with the following variables:
-
-```env
-OPENROUTER_API_KEY=your_openrouter_api_key_here
-OPENROUTER_MODEL=google/gemini-2.5-flash-lite
-SCORE_THRESHOLD=1.0
-```
-
-## 3. Run the FastAPI Backend
-
-Run the FastAPI application using Uvicorn:
+Apply database migrations and start FastAPI:
 
 ```bash
-python -m uvicorn api:app --host 127.0.0.1 --port 8000
+python -m alembic upgrade head
+uvicorn app.main:app --reload --port 8000
 ```
 
-The API will be available at `http://localhost:8000`.
+### 2. Frontend Setup
 
-## 4. Run the Streamlit Frontend
+```bash
+cd frontend
+cp .env.example .env
+npm install
+npm run dev
+```
 
-Run the Streamlit frontend:
+Open `http://localhost:5173`.
+
+### 3. Legacy Streamlit UI (Optional)
 
 ```bash
 streamlit run app.py
 ```
 
-The Streamlit UI will be available at `http://localhost:8501`.
-
 ---
 
-# Deployment
+## Testing
 
-## Frontend
+### Backend (Pytest)
 
-Streamlit Cloud
+```bash
+python -m pytest tests/ -v
+```
 
-## Backend
+### Frontend (Build & Vitest)
 
-FastAPI
+```bash
+cd frontend
+npm run build
+npm test
+```
 
-## Environment Variables
+### Live Integration Verification
 
-```env
-OPENROUTER_API_KEY=
-OPENROUTER_MODEL=
-SCORE_THRESHOLD=
+```bash
+python -m evaluation.p10_live_verify
 ```
 
 ---
 
-# Learning Outcomes
+## Deployment Overview
 
-Through this project I learned:
-
-* RAG architecture
-* Embeddings
-* Vector databases
-* ChromaDB
-* Semantic search
-* Chunking strategies
-* Retrieval debugging
-* Prompt grounding
-* OpenRouter integration
-* FastAPI
-* Streamlit
-* End-to-end RAG system design
+- **Frontend (Vercel):** Configured with `frontend/vercel.json` SPA rewrites; set `VITE_API_BASE_URL` to your backend URL.
+- **Backend (Render / Docker):** Run `uvicorn app.main:app --host 0.0.0.0 --port $PORT`; set `CORS_ORIGINS`, `AUTH_COOKIE_SECURE=true`, `AUTH_COOKIE_SAMESITE=none`, `GUEST_COOKIE_SECURE=true`, and `GUEST_COOKIE_SAMESITE=none` for cross-origin HTTPS cookies.
+- **Monitoring:** `.github/workflows/qdrant-health-check.yml` runs a daily read-only Qdrant Cloud cluster and collection check.
 
 ---
 
-# Live Demo
+## Documentation
 
-Frontend:
-
-https://engineering-intelligence-rag.streamlit.app/
-
----
-
-# Key Takeaway
-
-This project demonstrates a complete end-to-end RAG pipeline, from document ingestion and vector storage to semantic retrieval and grounded answer generation, while addressing real-world challenges such as chunking quality, duplicate indexing, hallucination prevention, deployment constraints, and performance analysis.
+For complete architecture, database schema, security rules, API endpoints, and Phase 1–10.2 implementation history, see **[PROJECT_DOCUMENTATION.md](PROJECT_DOCUMENTATION.md)** and **[structure.txt](structure.txt)**.

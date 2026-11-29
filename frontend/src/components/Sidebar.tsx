@@ -95,7 +95,7 @@ export function Sidebar({ isOpen, collapsed = false, onClose }: SidebarProps) {
         <div className="flex items-center justify-between border-b border-white/[0.06] px-4 py-3 lg:hidden">
           <Link to="/chat" className="flex items-center gap-2.5" onClick={onClose}>
             <BrandLogo size={26} />
-            <span className="text-sm font-semibold text-zinc-100">DevDocs RAG</span>
+            <span className="text-sm font-semibold text-zinc-100">MINERVA</span>
           </Link>
           <button
             type="button"

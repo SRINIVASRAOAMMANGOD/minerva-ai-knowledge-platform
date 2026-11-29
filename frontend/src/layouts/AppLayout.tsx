@@ -67,7 +67,7 @@ export function AppLayout() {
               className="flex items-center gap-2 text-sm font-semibold tracking-tight text-zinc-100"
             >
               <BrandLogo size={24} />
-              <span>DevDocs RAG</span>
+              <span>MINERVA</span>
             </Link>
             {!isChatRoute && (
               <button

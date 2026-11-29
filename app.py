@@ -5,11 +5,11 @@ import streamlit as st
 API_URL = os.getenv("API_URL", "http://localhost:8000")
 
 st.set_page_config(
-    page_title="Developer Onboarding Assistant",
+    page_title="MINERVA — Multi-Domain AI Knowledge Platform",
     layout="wide",
 )
 
-st.title("Developer Onboarding Assistant")
+st.title("MINERVA")
 st.info(
     "First request may take longer than usual while backend services initialize."
 )

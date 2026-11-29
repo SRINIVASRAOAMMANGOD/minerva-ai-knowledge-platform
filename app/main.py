@@ -48,9 +48,9 @@ async def _lifespan(_: FastAPI):
 
 def create_app() -> FastAPI:
     application = FastAPI(
-        title="RAG Platform API",
+        title="MINERVA API",
         version="2.0.0",
-        description="Production-ready generalized RAG platform.",
+        description="MINERVA — Multi-Domain AI Knowledge Platform.",
         lifespan=_lifespan,
     )
 
@@ -78,7 +78,7 @@ def create_app() -> FastAPI:
     application.include_router(chat.router)
     application.include_router(conversations.router)
 
-    logger.info("RAG Platform app ready. DB: %s", DATABASE_URL.split(":")[0])
+    logger.info("MINERVA API ready. DB: %s", DATABASE_URL.split(":")[0])
     return application
 
 
