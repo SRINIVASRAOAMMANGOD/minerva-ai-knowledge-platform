@@ -11,16 +11,13 @@ import { RegisterPage } from './pages/RegisterPage';
 import { UsagePage } from './pages/UsagePage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isLoading } = useAuth();
   if (isLoading) {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-950 text-sm text-slate-400">
         Loading session...
       </div>
     );
-  }
-  if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
   }
   return <>{children}</>;
 }

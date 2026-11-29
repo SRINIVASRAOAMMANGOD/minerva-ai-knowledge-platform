@@ -77,6 +77,10 @@ export function ChatPage() {
     queryKey: ['conv-docs', activeConvId],
     queryFn: () => chatApi.listConversationDocuments(activeConvId!),
     enabled: Boolean(activeConvId),
+    refetchInterval: (query) => {
+      const docs = query.state.data || [];
+      return docs.some((d) => d.status === 'pending' || d.status === 'processing') ? 1500 : false;
+    },
   });
 
   const { data: modelsData } = useQuery({
@@ -167,6 +171,18 @@ export function ChatPage() {
     usageData.paid_spend_usd >= usageData.paid_budget_usd;
   const isQuotaBlocked = Boolean(freeQuotaExhausted || paidQuotaExhausted);
 
+  const hasUploadingOrIndexingQueue =
+    uploading || uploadQueue.some((q) => q.status === 'uploading');
+  const hasFailedQueue = uploadQueue.some((q) => q.status === 'failed');
+  const hasPendingOrProcessingAttachment = currentAttachments.some(
+    (d) => d.status === 'pending' || d.status === 'processing',
+  );
+  const hasFailedAttachment = currentAttachments.some((d) => d.status === 'failed');
+  const isIndexingInProgress = hasUploadingOrIndexingQueue || hasPendingOrProcessingAttachment;
+  const isIndexingFailed = hasFailedQueue || hasFailedAttachment;
+  const isIndexingBlocked = isIndexingInProgress || isIndexingFailed;
+  const isSendDisabled = !input.trim() || sending || isQuotaBlocked || isIndexingBlocked;
+
   const handleModelChange = async (newModelId: string) => {
     setSelectedModelId(newModelId);
     if (activeConvId) {
@@ -181,7 +197,7 @@ export function ChatPage() {
 
   const handleSend = async () => {
     const question = input.trim();
-    if (!question || sending || isQuotaBlocked) return;
+    if (!question || sending || isQuotaBlocked || isIndexingBlocked) return;
 
     setError(null);
     setMenuOpen(false);
@@ -240,7 +256,9 @@ export function ChatPage() {
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      void handleSend();
+      if (!isSendDisabled) {
+        void handleSend();
+      }
     }
   };
 
@@ -445,6 +463,19 @@ export function ChatPage() {
     }
   };
 
+  const handleRetryAttachment = async (docId: number) => {
+    setError(null);
+    try {
+      await documentsApi.retry(docId);
+      if (activeConvId) {
+        await queryClient.invalidateQueries({ queryKey: ['conv-docs', activeConvId] });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['documents'] });
+    } catch (err) {
+      setError(extractErrorMessage(err));
+    }
+  };
+
   const composerCard = (
     <div className="w-full max-w-3xl space-y-2.5">
       {isQuotaBlocked && (
@@ -515,6 +546,25 @@ export function ChatPage() {
         </div>
       )}
 
+      {isIndexingInProgress && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200 backdrop-blur-md"
+        >
+          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-indigo-400" />
+          <span>Indexing document(s)... Prompt submission will unlock once indexing completes.</span>
+        </div>
+      )}
+
+      {isIndexingFailed && !isIndexingInProgress && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-200 backdrop-blur-md"
+        >
+          Document indexing failed. Retry or remove the failed document before sending a prompt.
+        </div>
+      )}
+
       {uploadStatus && uploadQueue.length === 0 && (
         <div className="flex items-center gap-2 rounded-2xl border border-indigo-500/30 bg-indigo-500/10 px-4 py-2 text-xs text-indigo-200 backdrop-blur-md">
           {uploading && <Loader2 className="h-3.5 w-3.5 animate-spin text-indigo-400" />}
@@ -536,6 +586,16 @@ export function ChatPage() {
                   {getCategoryLabel(doc.category)}
                 </span>
                 <span className="text-[10px] text-zinc-500">({doc.status})</span>
+                {doc.status === 'failed' && (
+                  <button
+                    type="button"
+                    aria-label={`Retry indexing ${doc.filename}`}
+                    onClick={() => void handleRetryAttachment(doc.id)}
+                    className="rounded-full border border-rose-400/40 bg-rose-500/20 px-1.5 py-0.5 text-[10px] font-medium text-rose-200 hover:bg-rose-500/30"
+                  >
+                    Retry
+                  </button>
+                )}
                 <button
                   type="button"
                   aria-label={`Remove attachment ${doc.filename}`}
@@ -685,7 +745,7 @@ export function ChatPage() {
           <button
             type="button"
             onClick={() => void handleSend()}
-            disabled={!input.trim() || sending || isQuotaBlocked}
+            disabled={isSendDisabled}
             aria-label="Send message"
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-zinc-950 transition hover:bg-zinc-200 disabled:bg-zinc-800 disabled:text-zinc-500"
           >

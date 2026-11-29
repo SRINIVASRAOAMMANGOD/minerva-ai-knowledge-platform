@@ -25,7 +25,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ isOpen, collapsed = false, onClose }: SidebarProps) {
-  const { user, isGuest, logout } = useAuth();
+  const { user, isGuest, logout, startGuest } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();
@@ -72,7 +72,17 @@ export function Sidebar({ isOpen, collapsed = false, onClose }: SidebarProps) {
   );
 
   const handleLogout = async () => {
+    const wasGuest = isGuest;
     await logout();
+    if (wasGuest) {
+      try {
+        await startGuest();
+      } catch {
+        // Keep Guest Mode route open even if guest session creation needs retry
+      }
+      navigate('/chat', { replace: true });
+      return;
+    }
     navigate('/login');
   };
 

@@ -6,6 +6,7 @@ usage accounting, and reliable message persistence.
 import logging
 
 import requests
+from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.core.models_config import validate_model_selection
@@ -66,6 +67,16 @@ def ask(
                 owner_id=owner_id,
                 guest_session_id=guest_session_id,
             )
+            if any(getattr(d, "status", None) in ("pending", "processing") for d in attached_docs):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Documents attached to this conversation are still indexing. Please wait until indexing completes.",
+                )
+            if any(getattr(d, "status", None) == "failed" for d in attached_docs):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="One or more attached documents failed indexing. Retry or remove the failed document before asking.",
+                )
             document_ids = [d.id for d in attached_docs]
             if attached_docs:
                 document_categories = [

@@ -139,10 +139,12 @@ describe('Phase 9 React Frontend', () => {
     expect(screen.getByRole('link', { name: 'Register' })).toBeInTheDocument();
   });
 
-  it('redirects to login if automatic guest initialization fails', async () => {
-    vi.mocked(authApi.startGuestSession).mockRejectedValueOnce(new Error('503'));
+  it('keeps guest chat open and never redirects to login even if automatic guest initialization fails', async () => {
+    vi.mocked(authApi.startGuestSession).mockRejectedValue(new Error('503'));
     renderApp('/chat');
-    expect(await screen.findByText('Sign in to MINERVA')).toBeInTheDocument();
+    expect(await screen.findByText(/What knowledge would you like to explore/i)).toBeInTheDocument();
+    expect(screen.queryByText('Sign in to MINERVA')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Sign In' }).length).toBeGreaterThan(0);
   });
 
   it('uploads and attaches a document through the chat plus button', async () => {
@@ -784,5 +786,155 @@ describe('Phase 9 React Frontend', () => {
 
     await user.click(screen.getByRole('link', { name: /Back to Chat/i }));
     await waitFor(() => expect(chatApi.getConversation).toHaveBeenCalledWith(16));
+  });
+
+  it('disables Send button and Enter submission while document is uploading/indexing and unlocks once indexed', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({
+      id: 110,
+      is_active: true,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.createConversation).mockResolvedValueOnce({
+      id: 210,
+      owner_id: null,
+      guest_session_id: 110,
+      title: 'indexing.txt',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.getHistory).mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 });
+    vi.mocked(chatApi.attachDocument).mockResolvedValue(undefined);
+
+    let resolveUpload!: (val: { filename: string; chunks: number; message: string; document_id: number; status: string }) => void;
+    vi.mocked(documentsApi.upload).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+
+    renderApp('/chat');
+    const textarea = await screen.findByPlaceholderText(/Ask a question about your uploaded documents/i);
+    await user.type(textarea, 'Summarize this doc');
+
+    const fileInput = screen.getByLabelText('Upload document in chat') as HTMLInputElement;
+    const file = new File(['hello'], 'indexing.txt', { type: 'text/plain' });
+    await user.upload(fileInput, file);
+
+    // While upload/indexing is in progress, Send button and Enter key are blocked
+    const sendBtn = screen.getByRole('button', { name: 'Send message' });
+    expect(sendBtn).toBeDisabled();
+    await user.keyboard('{Enter}');
+    expect(chatApi.ask).not.toHaveBeenCalled();
+
+    // Backend confirms document is indexed
+    vi.mocked(chatApi.listConversationDocuments).mockResolvedValue([
+      {
+        id: 501,
+        owner_id: null,
+        guest_session_id: 110,
+        filename: 'indexing.txt',
+        file_type: 'txt',
+        file_size: 5,
+        content_type: 'text/plain',
+        chroma_doc_name: 'indexing.txt',
+        chunk_count: 1,
+        status: 'indexed',
+        category: 'general',
+        error_message: null,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      },
+    ]);
+    resolveUpload({
+      filename: 'indexing.txt',
+      chunks: 1,
+      message: 'indexed',
+      document_id: 501,
+      status: 'indexed',
+    });
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled());
+  });
+
+  it('keeps Send disabled and shows error + Retry when document upload/indexing fails', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({
+      id: 111,
+      is_active: true,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.createConversation).mockResolvedValueOnce({
+      id: 211,
+      owner_id: null,
+      guest_session_id: 111,
+      title: 'broken.pdf',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.getHistory).mockResolvedValue({ items: [], total: 0, limit: 100, offset: 0 });
+    vi.mocked(documentsApi.upload).mockRejectedValueOnce(new Error('Failed to parse PDF'));
+
+    renderApp('/chat');
+    const textarea = await screen.findByPlaceholderText(/Ask a question about your uploaded documents/i);
+    await user.type(textarea, 'Why did it fail?');
+
+    const fileInput = screen.getByLabelText('Upload document in chat') as HTMLInputElement;
+    const file = new File(['bad'], 'broken.pdf', { type: 'application/pdf' });
+    await user.upload(fileInput, file);
+
+    expect(await screen.findByText(/Document indexing failed/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Retry upload broken.pdf' })).toBeInTheDocument();
+    await user.keyboard('{Enter}');
+    expect(chatApi.ask).not.toHaveBeenCalled();
+  });
+
+  it('resets guest conversation to clean /chat on refresh without showing Sign In, while preserving registered user history', async () => {
+    // 1. Guest refresh on /chat/999 -> starts fresh guest session and navigates to /chat
+    vi.mocked(authApi.getMe).mockRejectedValueOnce(new Error('401'));
+    vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({
+      id: 112,
+      is_active: true,
+      expires_at: new Date(Date.now() + 3600_000).toISOString(),
+      created_at: new Date().toISOString(),
+    });
+
+    const { unmount } = renderApp('/chat/999');
+    expect(await screen.findByText(/What knowledge would you like to explore/i)).toBeInTheDocument();
+    expect(screen.queryByText('Sign in to MINERVA')).not.toBeInTheDocument();
+    expect(authApi.startGuestSession).toHaveBeenCalledTimes(1);
+    unmount();
+
+    // 2. Registered user refresh on /chat/16 -> preserves session and loads conversation 16
+    vi.mocked(authApi.getMe).mockResolvedValueOnce({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.getConversation).mockResolvedValueOnce({
+      id: 16,
+      owner_id: 1,
+      guest_session_id: null,
+      title: 'Saved Chat',
+      created_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.getHistory).mockResolvedValueOnce({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+    });
+
+    renderApp('/chat/16');
+    await waitFor(() => expect(chatApi.getConversation).toHaveBeenCalledWith(16));
+    expect(authApi.startGuestSession).toHaveBeenCalledTimes(1); // Not called for registered user
   });
 });

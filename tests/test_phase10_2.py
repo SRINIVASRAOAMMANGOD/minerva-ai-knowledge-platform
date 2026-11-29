@@ -335,6 +335,75 @@ class TestSecurityProtections:
         from app.core.rate_limit import reset_rate_limiter
 
         reset_rate_limiter()
+
+
+class TestGuestRefreshAndIndexingGuard:
+    def test_guest_refresh_invalidates_previous_session_immediately(self, make_client):
+        old_guest = make_client()
+        r1 = old_guest.post("/guest/session")
+        assert r1.status_code == 201
+        old_id = r1.json()["id"]
+        old_cookie = old_guest.cookies.get("guest_session_id")
+        assert old_cookie
+
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            up = old_guest.post("/upload", files={"file": ("secret.txt", b"old guest secret", "text/plain")})
+            assert up.status_code == 200
+            old_doc_id = up.json()["document_id"]
+
+        conv = old_guest.post("/conversations", json={"title": "Old Guest Conv"})
+        assert conv.status_code == 201
+        old_conv_id = conv.json()["id"]
+
+        # Simulate page refresh: browser sends POST /guest/session with old guest cookie
+        r2 = old_guest.post("/guest/session")
+        assert r2.status_code == 201
+        new_id = r2.json()["id"]
+        assert new_id != old_id
+
+        # New session has empty library & conversations and cannot access old session's resources
+        assert old_guest.get("/documents").json() == []
+        assert old_guest.get("/conversations").json()["items"] == []
+        assert old_guest.get(f"/documents/{old_doc_id}").status_code == 403
+        assert old_guest.get(f"/conversations/{old_conv_id}").status_code == 403
+
+        # Replaying the old cookie on a separate client is immediately rejected (401)
+        replay = make_client()
+        replay.cookies.set("guest_session_id", old_cookie)
+        assert replay.get("/guest/session").status_code == 401
+        assert replay.get("/documents").status_code == 401
+
+    def test_ask_blocks_when_attached_document_is_still_indexing_or_failed(self, make_client, db_session_factory):
+        from database.models import Document
+
+        guest = make_client()
+        assert guest.post("/guest/session").status_code == 201
+        conv_id = guest.post("/conversations", json={"title": "Indexing Wait"}).json()["id"]
+
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            up = guest.post("/upload", files={"file": ("wait.txt", b"hello", "text/plain")})
+            assert up.status_code == 200
+            doc_id = up.json()["document_id"]
+
+        assert guest.post(f"/conversations/{conv_id}/documents/{doc_id}").status_code == 201
+
+        with db_session_factory() as db_session:
+            doc = db_session.get(Document, doc_id)
+            doc.status = "processing"
+            db_session.commit()
+
+        r_proc = guest.post("/ask", json={"question": "Summarize", "conversation_id": conv_id})
+        assert r_proc.status_code == 409
+        assert "still indexing" in r_proc.json()["detail"].lower()
+
+        with db_session_factory() as db_session:
+            doc = db_session.get(Document, doc_id)
+            doc.status = "failed"
+            db_session.commit()
+
+        r_fail = guest.post("/ask", json={"question": "Summarize", "conversation_id": conv_id})
+        assert r_fail.status_code == 409
+        assert "failed indexing" in r_fail.json()["detail"].lower()
         monkeypatch.setenv("ENFORCE_RATE_LIMIT_IN_TESTS", "1")
         monkeypatch.setenv("AUTH_RATE_LIMIT_PER_MIN", "2")
         monkeypatch.setenv("UPLOAD_RATE_LIMIT_PER_MIN", "2")
@@ -365,3 +434,72 @@ class TestSecurityProtections:
             assert u3.status_code == 429
 
         reset_rate_limiter()
+
+
+class TestGuestRefreshAndIndexingGuard:
+    def test_guest_refresh_invalidates_previous_session_immediately(self, make_client):
+        old_guest = make_client()
+        r1 = old_guest.post("/guest/session")
+        assert r1.status_code == 201
+        old_id = r1.json()["id"]
+        old_cookie = old_guest.cookies.get("guest_session_id")
+        assert old_cookie
+
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            up = old_guest.post("/upload", files={"file": ("secret.txt", b"old guest secret", "text/plain")})
+            assert up.status_code == 200
+            old_doc_id = up.json()["document_id"]
+
+        conv = old_guest.post("/conversations", json={"title": "Old Guest Conv"})
+        assert conv.status_code == 201
+        old_conv_id = conv.json()["id"]
+
+        # Simulate page refresh: browser sends POST /guest/session with old guest cookie
+        r2 = old_guest.post("/guest/session")
+        assert r2.status_code == 201
+        new_id = r2.json()["id"]
+        assert new_id != old_id
+
+        # New session has empty library & conversations and cannot access old session's resources
+        assert old_guest.get("/documents").json() == []
+        assert old_guest.get("/conversations").json()["items"] == []
+        assert old_guest.get(f"/documents/{old_doc_id}").status_code == 403
+        assert old_guest.get(f"/conversations/{old_conv_id}").status_code == 403
+
+        # Replaying the old cookie on a separate client is immediately rejected (401)
+        replay = make_client()
+        replay.cookies.set("guest_session_id", old_cookie)
+        assert replay.get("/guest/session").status_code == 401
+        assert replay.get("/documents").status_code == 401
+
+    def test_ask_blocks_when_attached_document_is_still_indexing_or_failed(self, make_client, db_session_factory):
+        from database.models import Document
+
+        guest = make_client()
+        assert guest.post("/guest/session").status_code == 201
+        conv_id = guest.post("/conversations", json={"title": "Indexing Wait"}).json()["id"]
+
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            up = guest.post("/upload", files={"file": ("wait.txt", b"hello", "text/plain")})
+            assert up.status_code == 200
+            doc_id = up.json()["document_id"]
+
+        assert guest.post(f"/conversations/{conv_id}/documents/{doc_id}").status_code == 201
+
+        with db_session_factory() as db_session:
+            doc = db_session.get(Document, doc_id)
+            doc.status = "processing"
+            db_session.commit()
+
+        r_proc = guest.post("/ask", json={"question": "Summarize", "conversation_id": conv_id})
+        assert r_proc.status_code == 409
+        assert "still indexing" in r_proc.json()["detail"].lower()
+
+        with db_session_factory() as db_session:
+            doc = db_session.get(Document, doc_id)
+            doc.status = "failed"
+            db_session.commit()
+
+        r_fail = guest.post("/ask", json={"question": "Summarize", "conversation_id": conv_id})
+        assert r_fail.status_code == 409
+        assert "failed indexing" in r_fail.json()["detail"].lower()

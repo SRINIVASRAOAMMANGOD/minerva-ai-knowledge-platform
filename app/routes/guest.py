@@ -4,7 +4,7 @@ Guest session creation, validation, and termination routes.
 Uses HttpOnly cookies and never exposes raw session secrets in responses.
 """
 import os
-from fastapi import APIRouter, Depends, Response, status
+from fastapi import APIRouter, Cookie, Depends, Response, status
 from sqlalchemy.orm import Session
 
 from app.core.rate_limit import rate_limit_auth
@@ -15,6 +15,7 @@ from app.services.guest_service import (
     GUEST_COOKIE_SECURE,
     GUEST_SESSION_TTL_MINUTES,
     create_guest_session,
+    invalidate_guest_session,
 )
 from database.engine import get_db
 from database.models import GuestSession
@@ -29,11 +30,18 @@ router = APIRouter(prefix="/guest", tags=["guest"])
     status_code=status.HTTP_201_CREATED,
     dependencies=[Depends(rate_limit_auth)],
 )
-def start_guest_session(response: Response, db: Session = Depends(get_db)):
+def start_guest_session(
+    response: Response,
+    guest_token: str | None = Cookie(default=None, alias=GUEST_COOKIE_NAME),
+    db: Session = Depends(get_db),
+):
     """
     Create a new anonymous guest session and set a secure HttpOnly cookie.
-    Always issues a fresh session ID to prevent session fixation.
+    If an existing guest session cookie is present, immediately invalidate and
+    expire it so refresh resets the guest session cleanly.
     """
+    if guest_token:
+        invalidate_guest_session(guest_token, db)
     session, raw_token = create_guest_session(db)
     samesite = os.getenv("GUEST_COOKIE_SAMESITE", "lax").lower()
     response.set_cookie(

@@ -73,6 +73,30 @@ def validate_guest_session(raw_token: str | None, db: Session) -> GuestSession |
     return session
 
 
+def invalidate_guest_session(raw_token: str | None, db: Session) -> bool:
+    """
+    Immediately expire and deactivate an existing guest session token so it
+    can no longer be used on any endpoint, even before physical cleanup runs.
+    Returns True if a session was invalidated.
+    """
+    if not is_valid_token_format(raw_token):
+        return False
+    token_hash = hash_session_token(raw_token)  # type: ignore[arg-type]
+    session = GuestSessionRepository(db).get_by_token_hash(token_hash)
+    if not session:
+        return False
+    now = datetime.now(timezone.utc)
+    expires_at = session.expires_at
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if session.is_active or expires_at > now:
+        session.is_active = False
+        session.expires_at = now
+        db.commit()
+        return True
+    return False
+
+
 def get_guest_upload_dir(guest_session_id: int) -> Path:
     """Return the isolated temporary upload directory for a guest session."""
     return GUEST_UPLOAD_ROOT / str(guest_session_id)

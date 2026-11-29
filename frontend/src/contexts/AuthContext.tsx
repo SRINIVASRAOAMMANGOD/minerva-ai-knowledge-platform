@@ -48,19 +48,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const me = await authApi.getMe();
       setUser(me);
       setGuestSession(null);
+      setSessionExpiredMessage(null);
     } catch {
       setUser(null);
+      setSessionExpiredMessage(null);
       queryClient.clear();
       sessionStorage.removeItem('last_chat_path');
       try {
-        // Every full page refresh for a guest starts a fresh isolated guest session
+        // Every full page refresh for a guest invalidates any prior session and starts fresh
         const newGs = await authApi.startGuestSession();
         setGuestSession(newGs);
-        if (location.pathname.startsWith('/chat/')) {
-          navigate('/chat', { replace: true });
-        }
+        setSessionExpiredMessage(null);
       } catch {
-        setGuestSession(null);
+        try {
+          const retryGs = await authApi.startGuestSession();
+          setGuestSession(retryGs);
+          setSessionExpiredMessage(null);
+        } catch {
+          setGuestSession(null);
+        }
+      }
+      if (
+        location.pathname !== '/login' &&
+        location.pathname !== '/register' &&
+        location.pathname !== '/chat'
+      ) {
+        navigate('/chat', { replace: true });
       }
     } finally {
       setIsLoading(false);
