@@ -269,7 +269,7 @@ export function ChatPage() {
             );
           }
         })
-        .catch(() => {});
+        .catch(() => { });
     }, 400);
 
     try {
@@ -472,13 +472,12 @@ export function ChatPage() {
           {uploadQueue.map((item) => (
             <div
               key={item.id}
-              className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs backdrop-blur-md ${
-                item.status === 'failed'
+              className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2 text-xs backdrop-blur-md ${item.status === 'failed'
                   ? 'border-rose-500/30 bg-rose-500/10 text-rose-200'
                   : item.status === 'completed'
                     ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
                     : 'border-indigo-500/30 bg-indigo-500/10 text-indigo-200'
-              }`}
+                }`}
             >
               <div className="flex min-w-0 items-center gap-2">
                 {item.status === 'uploading' && (
@@ -568,7 +567,7 @@ export function ChatPage() {
             setInput(e.target.value);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Ask a question about your documents... (Enter to send, Shift+Enter for new line)"
+          placeholder="Ask a question about your uploaded documents..."
           aria-label="Message input"
           className="max-h-40 w-full resize-none bg-transparent px-2 py-1.5 text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none"
         />
@@ -713,18 +712,22 @@ export function ChatPage() {
 
       {isEmptyState ? (
         <div className="flex flex-1 flex-col items-center justify-center px-4 py-10">
-          <div className="mb-8 max-w-xl text-center">
-            <div className="mx-auto mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-zinc-900/70 px-3 py-1 text-[11px] font-medium text-zinc-300 backdrop-blur-md">
+          <div className="mb-8 max-w-2xl text-center">
+            <div className="mx-auto mb-4 inline-flex items-center gap-1.5 rounded-full border border-white/[0.1] bg-zinc-900/70 px-3 py-1 text-[11px] font-medium tracking-wide text-zinc-300 backdrop-blur-md">
               <Sparkles className="h-3 w-3 text-indigo-400" />
-              MINERVA • Multi-Domain AI Knowledge
+              MINERVA · MULTI-DOMAIN RAG KNOWLEDGE SYSTEM
             </div>
             <h1 className="text-3xl font-semibold tracking-tight text-white sm:text-4xl">
               {user?.full_name
-                ? `What are we exploring, ${user.full_name.split(' ')[0]}?`
-                : 'What would you like to explore?'}
+                ? `What knowledge would you like to explore, ${user.full_name.split(' ')[0]}?`
+                : 'What knowledge would you like to explore?'}
             </h1>
-            <p className="mt-2.5 text-sm text-zinc-400">
-              Upload a document or pick from your library to get grounded, cited answers.
+            <p className="mt-3 text-sm leading-relaxed text-zinc-300">
+              Upload your documents and ask questions. MINERVA retrieves relevant information from
+              your knowledge sources and generates contextual, grounded answers using RAG Technology.
+            </p>
+            <p className="mt-1.5 text-xs text-zinc-400">
+              Upload documents or select from your library to get started.
             </p>
           </div>
           {composerCard}
@@ -753,11 +756,10 @@ export function ChatPage() {
                       )}
 
                       <div
-                        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                          isUser
+                        className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${isUser
                             ? 'bg-indigo-600 text-white shadow-sm'
                             : 'border border-white/[0.08] bg-zinc-900/70 text-zinc-100'
-                        }`}
+                          }`}
                       >
                         {isUser ? (
                           <p className="whitespace-pre-wrap">{msg.content}</p>

@@ -49,7 +49,7 @@ export function LoginPage() {
           <BrandLogo size={40} />
           <div>
             <h1 className="text-xl font-semibold tracking-tight text-white">Sign in to MINERVA</h1>
-            <p className="text-xs text-zinc-400">Multi-Domain AI Knowledge Platform</p>
+            <p className="text-xs text-zinc-400">Multi-Domain RAG Knowledge System</p>
           </div>
         </div>
 

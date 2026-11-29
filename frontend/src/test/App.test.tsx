@@ -134,7 +134,7 @@ describe('Phase 9 React Frontend', () => {
       created_at: new Date().toISOString(),
     });
     renderApp('/chat');
-    expect(await screen.findByText(/What (would you like to explore|are we exploring)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/What knowledge would you like to explore/i)).toBeInTheDocument();
     expect(screen.getAllByRole('link', { name: 'Sign In' }).length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'Register' })).toBeInTheDocument();
   });
@@ -214,7 +214,7 @@ describe('Phase 9 React Frontend', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'Sign In' }));
-    expect(await screen.findByText(/What (would you like to explore|are we exploring)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/What knowledge would you like to explore/i)).toBeInTheDocument();
   });
 
   it('handles registration flow', async () => {
@@ -241,7 +241,7 @@ describe('Phase 9 React Frontend', () => {
     await user.type(screen.getByLabelText('Password (min 8 characters)'), 'StrongPass123!');
     await user.click(screen.getByRole('button', { name: 'Create Account' }));
 
-    expect(await screen.findByText(/What (would you like to explore|are we exploring)/i)).toBeInTheDocument();
+    expect(await screen.findByText(/What knowledge would you like to explore/i)).toBeInTheDocument();
   });
 
   it('initializes guest session and allows sending a message with source citations', async () => {
