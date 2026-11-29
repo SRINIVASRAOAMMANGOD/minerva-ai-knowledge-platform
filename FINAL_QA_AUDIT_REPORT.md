@@ -15,7 +15,7 @@ MINERVA's core application stack (FastAPI backend, React 18 + TypeScript + Vite 
 - **Frontend Automated Suite:** `16 passed` (`vitest run` in `frontend/src/test/App.test.tsx`)
 - **Frontend Production Build:** `tsc -b && vite build` succeeded (`exit code 0`, `dist/assets/index-CUPbVjWc.js` `511.89 kB │ gzip: 157.15 kB` with Vite >500 kB chunk-size warning)
 - **Live End-to-End Verification (`evaluation.p10_live_verify`):** `exit code 0` against live PostgreSQL, Qdrant Cloud (`76 points` after cleanup), and OpenRouter
-- **Final Readiness Decision:** **READY FOR STAGING** — **NOT READY FOR UNATTENDED PRODUCTION** until external GitHub Actions keep-alive secrets, Render/Vercel production environment variables and live E2E flows are manually verified (see Section G & I).
+- **Final Readiness Decision:** **READY FOR STAGING** — **NOT READY FOR UNATTENDED PRODUCTION** until external GitHub Actions workflow secrets/runs (`.github/workflows/qdrant-health-check.yml` and Supabase keep-alive), Render/Vercel production environment variables, and live E2E flows are manually verified (see Section G & I).
 
 ---
 
@@ -33,7 +33,7 @@ MINERVA's core application stack (FastAPI backend, React 18 + TypeScript + Vite 
 | Frontend ESLint Script | **NOT TESTED** | `frontend/package.json` defines `dev`, `build`, `preview`, `test` — no `lint` script configured |
 | Database Schema & Migrations | **PASS** | `python -m alembic current` -> `8720899f8996 (head)` |
 | Python Syntax & Diff Hygiene | **PASS** | `python -m py_compile app.py api.py` -> `exit code 0`; `git diff --check` -> `exit code 0` |
-| `qdrant-keepalive` GitHub Actions Secrets | **NOT TESTED** | External private repo; `QDRANT_URL` / `QDRANT_API_KEY` secrets and remote workflow run cannot be verified locally |
+| Qdrant Health Check GitHub Actions Secrets | **NOT TESTED** | `.github/workflows/qdrant-health-check.yml` is configured in the main repo (`SRINIVASRAOAMMANGOD/minerva-ai-knowledge-platform`); `QDRANT_URL` / `QDRANT_API_KEY` secrets and remote workflow run cannot be verified locally |
 | Supabase Keep-Alive Repository | **NOT TESTED** | External `inactive-project` / `update-bot` repo cannot be verified locally |
 | Production Render / Vercel Deployments | **NOT TESTED** | No `render.yaml` / `Dockerfile` in repo; live hosted env vars & production E2E not tested |
 
@@ -110,7 +110,7 @@ MINERVA's core application stack (FastAPI backend, React 18 + TypeScript + Vite 
 
 Because local execution cannot inspect external hosted dashboards or private repositories, verify the following manually before declaring full unattended production readiness:
 
-1. **Qdrant Keep-Alive (`qdrant-keepalive` private GitHub repo):** Confirm `QDRANT_URL` and `QDRANT_API_KEY` are configured in GitHub Actions Secrets and trigger `workflow_dispatch` to verify a clean run.
+1. **Qdrant Cloud Health Check (`.github/workflows/qdrant-health-check.yml` in `SRINIVASRAOAMMANGOD/minerva-ai-knowledge-platform`):** Confirm `QDRANT_URL` and `QDRANT_API_KEY` are configured in GitHub Actions Secrets, trigger `workflow_dispatch` to verify a clean run, and verify with Qdrant Support/docs whether read-only `GET` requests reset the Free Tier inactivity timer.
 2. **Supabase Keep-Alive (`inactive-project` / `update-bot`):** Confirm the scheduled workflow and project credentials are active and passing.
 3. **Render Backend & Vercel Frontend Production Hosting:**
    - Verify `CORS_ORIGINS`, `COOKIE_SAMESITE=none`, `COOKIE_SECURE=true`, `DATABASE_URL`, `QDRANT_URL`, `QDRANT_API_KEY`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, and `OPENROUTER_API_KEY` are set in production.
@@ -135,4 +135,4 @@ No changes were committed, pushed, or deployed. Files created/modified during th
 ## I. Final Production Readiness Decision
 
 - **Staging Readiness:** **READY FOR STAGING** — All 177 backend tests, 16 frontend Vitest tests, TypeScript/Vite production build, Alembic head verification (`8720899f8996`), `git diff --check`, and live local DB + Qdrant Cloud + OpenRouter verification (`evaluation.p10_live_verify`) passed after the final code edits.
-- **Unattended Production Readiness:** **NOT READY** until the external checklist in **Section G** is verified (GitHub Actions secrets for `qdrant-keepalive` & Supabase keep-alive, plus live Render/Vercel production smoke testing) and, if scaling beyond a single backend worker, rate limiting is backed by Redis or an edge proxy.
+- **Unattended Production Readiness:** **NOT READY** until the external checklist in **Section G** is verified (GitHub Actions secrets/runs for `.github/workflows/qdrant-health-check.yml` & Supabase keep-alive, plus live Render/Vercel production smoke testing) and, if scaling beyond a single backend worker, rate limiting is backed by Redis or an edge proxy.
