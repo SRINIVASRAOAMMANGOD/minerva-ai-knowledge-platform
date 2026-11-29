@@ -114,7 +114,7 @@ def answer_question(
         search_kwargs["owner_id"] = owner_id
     if guest_session_id is not None:
         search_kwargs["guest_session_id"] = guest_session_id
-    if document_ids:
+    if document_ids is not None:
         search_kwargs["document_ids"] = document_ids
 
     if search_kwargs:

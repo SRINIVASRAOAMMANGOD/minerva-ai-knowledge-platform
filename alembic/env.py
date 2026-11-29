@@ -1,8 +1,11 @@
 import os
 from logging.config import fileConfig
 
+from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 from alembic import context
+
+load_dotenv()
 
 from database.models import Base  # noqa: F401 — imports all models for autogenerate
 
@@ -14,10 +17,10 @@ if config.config_file_name is not None:
 # Point autogenerate at our ORM metadata
 target_metadata = Base.metadata
 
-# Override sqlalchemy.url from env var if present
+# Override sqlalchemy.url from env var if present (escape % for ConfigParser)
 _db_url = os.getenv("DATABASE_URL")
 if _db_url:
-    config.set_main_option("sqlalchemy.url", _db_url)
+    config.set_main_option("sqlalchemy.url", _db_url.replace("%", "%%"))
 
 # other values from the config, defined by the needs of env.py,
 # can be acquired:

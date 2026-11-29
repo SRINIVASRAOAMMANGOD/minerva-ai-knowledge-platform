@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from sqlalchemy.orm import Session
 
 from app.services.guest_service import get_guest_upload_dir
+from app.services.storage_service import get_storage_backend
 from database.repositories import GuestSessionRepository
 from rag.qdrant_store import delete_document_chunks
 
@@ -36,7 +37,12 @@ def cleanup_guest_session_data(session_id: int, db: Session) -> int:
         try:
             delete_document_chunks(doc.chroma_doc_name)
         except Exception:
-            logger.exception("Failed to delete ChromaDB chunks for guest doc id=%d", doc.id)
+            logger.exception("Failed to delete Qdrant chunks for guest doc id=%d", doc.id)
+        if doc.storage_key:
+            try:
+                get_storage_backend().delete(doc.storage_key)
+            except Exception:
+                logger.exception("Failed to delete stored object for guest doc id=%d", doc.id)
         docs_cleaned += 1
 
     guest_dir = get_guest_upload_dir(session.id)

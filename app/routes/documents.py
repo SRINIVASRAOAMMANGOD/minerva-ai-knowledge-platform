@@ -46,9 +46,9 @@ def _verify_document_ownership(
 async def upload(
     file: UploadFile = File(...),
     db: Session = Depends(get_db),
-    actor: tuple[User | None, GuestSession | None] = Depends(get_actor),
+    actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
 ):
-    """Upload and index a document for a registered user, guest session, or legacy UI."""
+    """Upload and index a document for an authenticated user or active guest session."""
     user, guest = actor
     owner_id = user.id if user else None
     guest_session_id = guest.id if guest else None

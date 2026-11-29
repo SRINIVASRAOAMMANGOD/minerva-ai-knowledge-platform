@@ -9,7 +9,7 @@ import requests as req
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.dependencies.auth import get_actor
+from app.dependencies.auth import require_actor
 from app.services.chat_service import ask
 from database.engine import get_db
 from database.models import GuestSession, User
@@ -24,7 +24,7 @@ router = APIRouter(tags=["chat"])
 def ask_question(
     request: QuestionRequest,
     db: Session = Depends(get_db),
-    actor: tuple[User | None, GuestSession | None] = Depends(get_actor),
+    actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
 ):
     """Answer a question using the RAG pipeline. Optionally persists to a conversation."""
     user, guest = actor

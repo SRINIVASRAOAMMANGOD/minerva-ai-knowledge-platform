@@ -53,9 +53,7 @@ def ask(
                 conversation_id, limit=CONVERSATION_HISTORY_TURNS
             )
             history = [{"role": m.role, "content": m.content} for m in recent_msgs]
-            doc_ids = conv_repo.list_document_ids(conversation_id)
-            if doc_ids:
-                document_ids = doc_ids
+            document_ids = conv_repo.list_document_ids(conversation_id)
 
     rag_kwargs: dict = {}
     if owner_id is not None:
@@ -64,7 +62,7 @@ def ask(
         rag_kwargs["guest_session_id"] = guest_session_id
     if history:
         rag_kwargs["history"] = history
-    if document_ids:
+    if document_ids is not None:
         rag_kwargs["document_ids"] = document_ids
 
     if rag_kwargs:

@@ -42,7 +42,7 @@ Defined in `database/models.py` and managed via Alembic (`alembic/versions/5f0ab
 | `filename` | `String(512)` | `NOT NULL` | Display filename (never used as storage key) |
 | `file_type` | `Enum('pdf','txt','md')` | `NOT NULL` | File extension type |
 | `storage_path` | `String(1024)` | `NOT NULL` | Legacy/guest path or opaque storage key |
-| `storage_backend` | `String(32)` | `NOT NULL, default='local'` | `local` or `s3` |
+| `storage_backend` | `String(32)` | `NOT NULL, default='local'` | `local`, `supabase`, or `s3` |
 | `storage_key` | `String(1024)` | `NULLABLE, INDEX` | Opaque persistent storage key (`users/<id>/<uuid>.<ext>`) |
 | `file_size` | `Integer` | `NOT NULL, default=0` | File size in bytes |
 | `content_type` | `String(255)` | `NULLABLE` | Validated MIME type |

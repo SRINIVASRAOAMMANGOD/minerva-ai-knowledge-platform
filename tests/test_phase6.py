@@ -211,13 +211,13 @@ class TestQdrantIntegrationAndIsolation:
             u2_hits = qdrant_mem.search("alpha", owner_id=2)
             g10_hits = qdrant_mem.search("alpha", guest_session_id=10)
             g20_hits = qdrant_mem.search("alpha", guest_session_id=20)
-            anon_hits = qdrant_mem.search("alpha")
+            with pytest.raises(ValueError, match="Either owner_id or guest_session_id"):
+                qdrant_mem.search("alpha")
 
         assert [h["document_id"] for h in u1_hits] == [1]
         assert [h["document_id"] for h in u2_hits] == [2]
         assert [h["document_id"] for h in g10_hits] == [3]
         assert [h["document_id"] for h in g20_hits] == [4]
-        assert anon_hits == []
 
 
 # ---------------------------------------------------------------------------
@@ -311,3 +311,63 @@ class TestChromaToQdrantMigration:
             hits = qdrant_mem.search("alpha", owner_id=7)
         assert len(hits) == 1
         assert hits[0]["document_id"] == 99
+
+
+# ---------------------------------------------------------------------------
+# 5. Payload Indexes, Anonymous Rejection & Conversation Scoping Regressions
+# ---------------------------------------------------------------------------
+class TestQdrantCorrectiveRegressions:
+    def test_ensure_collection_creates_missing_payload_indexes_only(self):
+        mock_client = MagicMock()
+        mock_client.collection_exists.return_value = True
+        mock_info = MagicMock()
+        mock_info.config.params.vectors = VectorParams(size=4, distance=Distance.COSINE)
+        mock_info.payload_schema = {"owner_id": MagicMock()}
+        mock_client.get_collection.return_value = mock_info
+
+        store = QdrantVectorStore(client=mock_client, collection_name="dev", dimension=4)
+        created = store.ensure_payload_indexes()
+        assert set(created) == {"guest_session_id", "document_id", "doc_name"}
+        assert mock_client.create_payload_index.call_count == 3
+
+    def test_anonymous_upload_and_ask_rejected_and_empty_conv_scoped(self, make_client):
+        anon = make_client()
+        assert anon.post(
+            "/upload",
+            files={"file": ("a.txt", b"hello", "text/plain")},
+        ).status_code == 401
+        assert anon.post("/ask", json={"question": "hello"}).status_code == 401
+
+        # Registered user uploads a doc, creates a conversation WITHOUT attaching it
+        user_c = make_client()
+        headers = {
+            "Authorization": f"Bearer {user_c.post('/auth/register', json={'email': 'scoped@example.com', 'password': 'Password123!'}).json()['access_token']}"
+        }
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            doc_id = user_c.post(
+                "/upload",
+                files={"file": ("alpha.txt", b"Alpha secret", "text/plain")},
+                headers=headers,
+            ).json()["document_id"]
+
+            conv_id = user_c.post("/conversations", json={"title": "Empty Conv"}, headers=headers).json()["id"]
+            # Empty conversation-document association must NOT expose unrelated docs
+            empty_ask = user_c.post(
+                "/ask",
+                json={"question": "alpha", "conversation_id": conv_id},
+                headers=headers,
+            )
+            assert empty_ask.status_code == 200
+            assert empty_ask.json()["sources"] == []
+            assert "No indexed documents found" in empty_ask.json()["answer"]
+
+            # Attaching doc_id allows retrieval of that doc
+            assert user_c.post(f"/conversations/{conv_id}/documents/{doc_id}", headers=headers).status_code == 201
+            with patch("rag.chain._call_llm", return_value="Found alpha"):
+                scoped_ask = user_c.post(
+                    "/ask",
+                    json={"question": "alpha", "conversation_id": conv_id},
+                    headers=headers,
+                )
+            assert scoped_ask.status_code == 200
+            assert scoped_ask.json()["sources"] == ["alpha.txt, chunk 1"]

@@ -9,8 +9,11 @@ Environment variables:
 import logging
 import os
 
+from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
+
+load_dotenv()
 
 logger = logging.getLogger(__name__)
 

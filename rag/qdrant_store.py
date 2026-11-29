@@ -15,6 +15,7 @@ from qdrant_client.models import (
     MatchAny,
     MatchValue,
     PayloadField,
+    PayloadSchemaType,
     PointStruct,
     VectorParams,
 )
@@ -38,6 +39,13 @@ _DISTANCE_MAP = {
     "dot": Distance.DOT,
     "euclid": Distance.EUCLID,
     "l2": Distance.EUCLID,
+}
+
+REQUIRED_PAYLOAD_INDEXES: dict[str, PayloadSchemaType] = {
+    "owner_id": PayloadSchemaType.INTEGER,
+    "guest_session_id": PayloadSchemaType.INTEGER,
+    "document_id": PayloadSchemaType.INTEGER,
+    "doc_name": PayloadSchemaType.KEYWORD,
 }
 
 
@@ -71,26 +79,23 @@ def build_ownership_filter(
     Build a strict Qdrant payload filter enforcing tenant isolation at query time:
     - Registered user: owner_id == user_id AND guest_session_id IS NULL
     - Guest session:   guest_session_id == sid AND owner_id IS NULL
-    - Legacy/anon:     owner_id IS NULL AND guest_session_id IS NULL
+    Anonymous/unowned searches are rejected to prevent shared-namespace leaks.
     Optionally narrows to `document_ids` without ever bypassing ownership.
     """
     if owner_id is not None and guest_session_id is not None:
         raise ValueError("Cannot filter by both owner_id and guest_session_id.")
+    if owner_id is None and guest_session_id is None:
+        raise ValueError("Either owner_id or guest_session_id is required for vector search.")
 
     if owner_id is not None:
         must: list = [
             FieldCondition(key="owner_id", match=MatchValue(value=owner_id)),
             IsNullCondition(is_null=PayloadField(key="guest_session_id")),
         ]
-    elif guest_session_id is not None:
+    else:
         must = [
             FieldCondition(key="guest_session_id", match=MatchValue(value=guest_session_id)),
             IsNullCondition(is_null=PayloadField(key="owner_id")),
-        ]
-    else:
-        must = [
-            IsNullCondition(is_null=PayloadField(key="owner_id")),
-            IsNullCondition(is_null=PayloadField(key="guest_session_id")),
         ]
 
     if document_ids:
@@ -155,12 +160,37 @@ class QdrantVectorStore:
                             f"Qdrant collection '{self.collection_name}' distance mismatch: "
                             f"expected {self.distance.value}, got {vectors_cfg.distance.value}."
                         )
+
+            self.ensure_payload_indexes()
             self._initialized = True
         except VectorStoreError:
             raise
         except Exception as exc:
             logger.error("Failed to initialize Qdrant collection: %s", type(exc).__name__)
             raise VectorStoreError("Failed to initialize vector store collection.") from exc
+
+    def ensure_payload_indexes(self) -> list[str]:
+        """Create missing payload indexes idempotently without modifying vectors."""
+        info = self.client.get_collection(self.collection_name)
+        existing = set((info.payload_schema or {}).keys())
+        created: list[str] = []
+        for field_name, field_schema in REQUIRED_PAYLOAD_INDEXES.items():
+            if field_name not in existing:
+                try:
+                    self.client.create_payload_index(
+                        collection_name=self.collection_name,
+                        field_name=field_name,
+                        field_schema=field_schema,
+                    )
+                    created.append(field_name)
+                    logger.info(
+                        "Created Qdrant payload index '%s' (%s) on '%s'",
+                        field_name, field_schema.value, self.collection_name,
+                    )
+                except NotImplementedError:
+                    # In-memory QdrantClient may not support payload index creation
+                    pass
+        return created
 
     def validate_embeddings(self, embeddings: list[list[float]]) -> None:
         """Ensure every embedding vector matches the configured collection dimension."""
@@ -285,6 +315,8 @@ class QdrantVectorStore:
     ) -> list[dict]:
         """Semantic search in Qdrant with mandatory ownership filtering."""
         self.ensure_collection()
+        if document_ids is not None and len(document_ids) == 0:
+            return []
         if self.count() == 0:
             return []
 
