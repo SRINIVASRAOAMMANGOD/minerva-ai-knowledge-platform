@@ -13,6 +13,7 @@ from app.core.prompt_config import list_document_categories, validate_document_c
 from app.dependencies.auth import get_actor, get_current_active_user, require_actor
 from app.services.document_service import (
     delete_document_and_vectors,
+    get_upload_stage,
     ingest_document,
     read_document_bytes,
     retry_document_processing,
@@ -48,6 +49,7 @@ async def upload(
     file: UploadFile = File(...),
     category: str = Form(default="general"),
     category_description: str | None = Form(default=None),
+    upload_id: str | None = Form(default=None),
     db: Session = Depends(get_db),
     actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
 ):
@@ -63,6 +65,7 @@ async def upload(
             guest_session_id=guest_session_id,
             category=category,
             category_description=category_description,
+            upload_id=upload_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -77,6 +80,25 @@ async def upload(
         raise HTTPException(status_code=500, detail="Failed to process the document.") from exc
 
     return result
+
+
+@router.get("/upload/status/{upload_id}")
+def get_upload_progress_status(
+    upload_id: str,
+    actor: tuple[User | None, GuestSession | None] = Depends(require_actor),
+):
+    """Return the real backend processing stage for an in-flight upload."""
+    user, guest = actor
+    status_data = get_upload_stage(
+        upload_id,
+        owner_id=user.id if user else None,
+        guest_session_id=guest.id if guest else None,
+    )
+    if status_data is None:
+        return {"upload_id": upload_id, "stage": "uploading", "label": "Uploading document", "error": None}
+    if status_data.get("forbidden"):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")
+    return status_data
 
 
 @router.get("/documents", response_model=list[DocumentRead])

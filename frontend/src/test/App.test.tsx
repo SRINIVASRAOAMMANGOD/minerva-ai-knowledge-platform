@@ -50,6 +50,7 @@ vi.mock('../api/documents', () => ({
   documentsApi: {
     listLibrary: vi.fn(),
     upload: vi.fn(),
+    getUploadStatus: vi.fn(),
     updateCategory: vi.fn(),
     getMetadata: vi.fn(),
     download: vi.fn(),
@@ -181,7 +182,7 @@ describe('Phase 9 React Frontend', () => {
     const file = new File(['# Guide'], 'guide.md', { type: 'text/markdown' });
     await user.upload(fileInput, file);
 
-    expect(await screen.findByText('Uploaded "guide.md" (2 chunks).')).toBeInTheDocument();
+    expect(await screen.findByText('Completed: "guide.md" (2 chunks indexed).')).toBeInTheDocument();
     expect(chatApi.attachDocument).toHaveBeenCalledWith(77, 12);
   });
 
@@ -543,7 +544,13 @@ describe('Phase 9 React Frontend', () => {
     await user.upload(fileInput, file);
 
     await waitFor(() =>
-      expect(documentsApi.upload).toHaveBeenCalledWith(file, undefined, 'others', 'Exam study notes'),
+      expect(documentsApi.upload).toHaveBeenCalledWith(
+        file,
+        undefined,
+        'others',
+        'Exam study notes',
+        expect.any(String),
+      ),
     );
   });
 
@@ -637,5 +644,45 @@ describe('Phase 9 React Frontend', () => {
     await user.click(screen.getByRole('button', { name: 'Send message' }));
 
     expect(await screen.findByText(/Quota: 1\/50 free requests/i)).toBeInTheDocument();
+  });
+
+  it('closes attachment menu on Escape, outside click, and typing', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValueOnce({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(chatApi.listConversations).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 20,
+      offset: 0,
+    });
+
+    renderApp('/chat');
+
+    const attachBtn = await screen.findByRole('button', { name: 'Attach document' });
+
+    // 1. Escape closes menu
+    await user.click(attachBtn);
+    expect(screen.getByRole('button', { name: 'Upload from device' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('button', { name: 'Upload from device' })).not.toBeInTheDocument();
+
+    // 2. Typing closes menu
+    await user.click(attachBtn);
+    expect(screen.getByRole('button', { name: 'Upload from device' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Message input'), 'hello');
+    expect(screen.queryByRole('button', { name: 'Upload from device' })).not.toBeInTheDocument();
+
+    // 3. Outside click closes menu
+    await user.click(attachBtn);
+    expect(screen.getByRole('button', { name: 'Upload from device' })).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Message input'));
+    expect(screen.queryByRole('button', { name: 'Upload from device' })).not.toBeInTheDocument();
   });
 });

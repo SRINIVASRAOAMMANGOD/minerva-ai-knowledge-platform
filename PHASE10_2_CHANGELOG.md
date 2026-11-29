@@ -47,8 +47,23 @@
 
 ---
 
-## 5. Verification Results
-- **Backend pytest suite (`tests/test_phase1.py`–`tests/test_phase10_2.py` + `tests/test_supabase_storage.py`):** **174 passed** in 59.16s (unit/mocked/SQLite integration).
+## 5. Upload Progress, Attachment Menu & Usage Accuracy
+- **Real Backend Upload Stages (`app/services/document_service.py`, `rag/qdrant_store.py`, `app/routes/documents.py`):**
+  - Added owner-scoped upload stage tracking (`GET /upload/status/{upload_id}`) reporting real stages: `uploading` → `extracting` → `chunking` → `embedding` → `indexing` → `completed` / `failed`.
+  - Updated `ChatPage.tsx` and `DocumentsPage.tsx` to poll real backend stages (no fabricated percentages) and show a **Retry upload** action on failure.
+- **Attachment Menu Dismissal (`frontend/src/pages/ChatPage.tsx`):**
+  - Closes on outside click, `Escape`, typing in the composer, sending a message, or selecting an upload/library action.
+- **Usage & Quota Accuracy (`app/core/models_config.py`, `app/services/usage_service.py`, `app/services/chat_service.py`, `rag/chain.py`):**
+  - Updated `GUEST_FREE_REQUEST_LIMIT` default from `20` to `10` (registered-user limit unchanged at `50`).
+  - Investigated Gemini `0 tokens / $0 cost` record: caused by an earlier empty-context request recorded as `success` before `llm_called` reservation release was added. Now empty-context and failed LLM calls release quota reservations and `by_model` aggregates only `status == "success"` requests.
+  - Added `staleTime: 0` and `refetchOnMount: 'always'` on `['usage']` and `['documents']` queries.
+
+---
+
+## 6. Verification Results
+- **Backend pytest suite (`tests/test_phase1.py`–`tests/test_phase10_2.py` + `tests/test_supabase_storage.py`):** **176 passed** in 69.14s (unit/mocked/SQLite integration).
 - **Frontend production build (`npm run build`):** `tsc -b && vite build` exited with code `0`.
-- **Frontend Vitest suite (`npm test`):** **12 passed** in `frontend/src/test/App.test.tsx` (mocked API).
+- **Frontend Vitest suite (`npm test`):** **14 passed** in `frontend/src/test/App.test.tsx` (mocked API).
+- **Live Dev Verification (Supabase PostgreSQL, Supabase Storage `RAG`, Qdrant Cloud `developer_docs`):**
+  - Verified `guest_free_limit == 10`, strict cross-user/guest library isolation (`403` on guessed IDs), and permanent Qdrant deletion (`u1_q_before: 1 -> u1_q_after: 0` while unrelated `u2_q_after: 1` remained intact, plus `u1_storage_after: false` and `u1_pg_after: false`).
 - **Whitespace/formatting (`git diff --check`):** Exited with code `0`.

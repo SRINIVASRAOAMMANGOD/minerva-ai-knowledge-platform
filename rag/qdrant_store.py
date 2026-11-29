@@ -238,6 +238,7 @@ class QdrantVectorStore:
         owner_id: int | None = None,
         guest_session_id: int | None = None,
         filename: str | None = None,
+        on_stage=None,
     ) -> int:
         """Chunk, embed, validate dimensions, and idempotently upsert points into Qdrant."""
         if not docs:
@@ -252,6 +253,9 @@ class QdrantVectorStore:
         )
         for name in doc_names:
             self.delete_by_doc_name(name)
+
+        if on_stage:
+            on_stage("chunking")
 
         chunks: list[str] = []
         payloads: list[dict] = []
@@ -281,6 +285,8 @@ class QdrantVectorStore:
         if not chunks:
             return 0
 
+        if on_stage:
+            on_stage("embedding")
         embeddings = embed(chunks)
         self.validate_embeddings(embeddings)
 
@@ -288,6 +294,8 @@ class QdrantVectorStore:
             PointStruct(id=pid, vector=vec, payload=payload)
             for pid, vec, payload in zip(ids, embeddings, payloads)
         ]
+        if on_stage:
+            on_stage("indexing")
         try:
             self.client.upsert(collection_name=self.collection_name, points=points)
             logger.info("Indexed %d chunk(s) into Qdrant '%s'", len(points), self.collection_name)
@@ -393,6 +401,7 @@ def add_documents(
     owner_id: int | None = None,
     guest_session_id: int | None = None,
     filename: str | None = None,
+    on_stage=None,
 ) -> int:
     return get_qdrant_store().upsert_documents(
         docs,
@@ -401,6 +410,7 @@ def add_documents(
         owner_id=owner_id,
         guest_session_id=guest_session_id,
         filename=filename,
+        on_stage=on_stage,
     )
 
 

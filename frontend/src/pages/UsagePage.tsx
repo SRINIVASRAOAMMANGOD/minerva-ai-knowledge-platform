@@ -173,7 +173,7 @@ export function UsagePage() {
         {usage.openrouter_account && (
           <div className="rounded-xl border border-slate-800 bg-slate-900/70 p-4 text-xs text-slate-400">
             <div className="font-semibold text-slate-200">
-              OpenRouter Provider Account Summary (Platform-wide, not your personal quota)
+              OpenRouter Account-Wide Usage (Shared Platform API Key — Not Your Personal Quota)
             </div>
             <div className="mt-1 space-y-1">
               <div>

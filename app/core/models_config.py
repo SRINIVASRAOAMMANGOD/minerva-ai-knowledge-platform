@@ -67,7 +67,7 @@ DEFAULT_FREE_MODEL_ID = "nvidia/nemotron-3.5-lightning:free"
 
 
 def get_guest_free_limit() -> int:
-    return int(os.getenv("GUEST_FREE_REQUEST_LIMIT", "20"))
+    return int(os.getenv("GUEST_FREE_REQUEST_LIMIT", "10"))
 
 
 def get_user_free_limit() -> int:

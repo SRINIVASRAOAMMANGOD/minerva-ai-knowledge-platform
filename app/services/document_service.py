@@ -7,6 +7,7 @@ import io
 import logging
 import os
 import re
+import threading
 import uuid
 from pathlib import Path
 
@@ -41,6 +42,70 @@ _DISPLAY_MIME = {
     "txt": "text/plain; charset=utf-8",
     "md": "text/markdown; charset=utf-8",
 }
+
+_STAGE_LABELS = {
+    "uploading": "Uploading document",
+    "extracting": "Extracting text",
+    "chunking": "Splitting into chunks",
+    "embedding": "Generating embeddings",
+    "indexing": "Indexing document",
+    "completed": "Completed",
+    "failed": "Failed",
+}
+_UPLOAD_STAGES: dict[str, dict] = {}
+_STAGE_LOCK = threading.Lock()
+
+
+def set_upload_stage(
+    upload_id: str | None,
+    *,
+    stage: str,
+    owner_id: int | None = None,
+    guest_session_id: int | None = None,
+    error: str | None = None,
+    document_id: int | None = None,
+) -> None:
+    """Record the real backend processing stage for an in-flight upload."""
+    if not upload_id:
+        return
+    with _STAGE_LOCK:
+        if len(_UPLOAD_STAGES) > 500:
+            _UPLOAD_STAGES.clear()
+        _UPLOAD_STAGES[upload_id] = {
+            "upload_id": upload_id,
+            "stage": stage,
+            "label": _STAGE_LABELS.get(stage, stage),
+            "owner_id": owner_id,
+            "guest_session_id": guest_session_id,
+            "error": error,
+            "document_id": document_id,
+        }
+
+
+def get_upload_stage(
+    upload_id: str,
+    *,
+    owner_id: int | None = None,
+    guest_session_id: int | None = None,
+) -> dict | None:
+    """Return upload stage for the owning actor only."""
+    with _STAGE_LOCK:
+        entry = _UPLOAD_STAGES.get(upload_id)
+        if not entry:
+            return None
+        if owner_id is not None and (entry["owner_id"] != owner_id or entry["guest_session_id"] is not None):
+            return {"forbidden": True}
+        if guest_session_id is not None and (
+            entry["guest_session_id"] != guest_session_id or entry["owner_id"] is not None
+        ):
+            return {"forbidden": True}
+        return {
+            "upload_id": entry["upload_id"],
+            "stage": entry["stage"],
+            "label": entry["label"],
+            "error": entry["error"],
+            "document_id": entry["document_id"],
+        }
 
 
 def sanitize_filename(raw_name: str | None) -> str:
@@ -121,6 +186,7 @@ async def ingest_document(
     guest_session_id: int | None = None,
     category: str = "general",
     category_description: str | None = None,
+    upload_id: str | None = None,
 ) -> dict:
     """
     Full upload pipeline:
@@ -128,6 +194,12 @@ async def ingest_document(
     - Guest sessions (`guest_session_id` set): temporary guest dir + ChromaDB namespacing.
     - Anonymous legacy (`owner_id` & `guest_session_id` None): Phase 1/2 compatible flow.
     """
+    set_upload_stage(
+        upload_id,
+        stage="uploading",
+        owner_id=owner_id,
+        guest_session_id=guest_session_id,
+    )
     cat, cat_desc = validate_document_category(category, category_description)
     display_name = sanitize_filename(file.filename)
     repo = DocumentRepository(db)
@@ -140,16 +212,30 @@ async def ingest_document(
             repo,
             category=cat,
             category_description=cat_desc,
+            upload_id=upload_id,
         )
 
     # Guest or legacy anonymous flow
     suffix = Path(display_name).suffix.lower().lstrip(".")
     if suffix not in ALLOWED_EXTENSIONS:
+        set_upload_stage(
+            upload_id,
+            stage="failed",
+            guest_session_id=guest_session_id,
+            error=f"Unsupported file type: .{suffix}",
+        )
         raise ValueError(f"Unsupported file type: .{suffix}")
 
+    set_upload_stage(upload_id, stage="extracting", guest_session_id=guest_session_id)
     target_dir = get_guest_upload_dir(guest_session_id) if guest_session_id is not None else None
     docs = await save_and_load(file, target_dir=target_dir, max_size_bytes=MAX_UPLOAD_SIZE_BYTES)
     if not docs:
+        set_upload_stage(
+            upload_id,
+            stage="failed",
+            guest_session_id=guest_session_id,
+            error="Document produced no content after parsing.",
+        )
         raise ValueError("Document produced no content after parsing.")
 
     base_name = _doc_name(docs[0]["source"])
@@ -179,8 +265,14 @@ async def ingest_document(
             document_id=doc_record.id,
             guest_session_id=guest_session_id,
             filename=display_name,
+            on_stage=lambda st: set_upload_stage(
+                upload_id, stage=st, guest_session_id=guest_session_id, document_id=doc_record.id
+            ),
         )
         repo.mark_indexed(doc_record.id, chunk_count)
+        set_upload_stage(
+            upload_id, stage="completed", guest_session_id=guest_session_id, document_id=doc_record.id
+        )
         return {
             "filename": display_name,
             "chunks": chunk_count,
@@ -191,7 +283,11 @@ async def ingest_document(
             "category_description": cat_desc,
         }
     except Exception as exc:
-        repo.mark_failed(doc_record.id, _sanitize_processing_error(exc))
+        err_msg = _sanitize_processing_error(exc)
+        repo.mark_failed(doc_record.id, err_msg)
+        set_upload_stage(
+            upload_id, stage="failed", guest_session_id=guest_session_id, error=err_msg, document_id=doc_record.id
+        )
         raise
 
 
@@ -203,13 +299,18 @@ async def _ingest_registered_user_document(
     *,
     category: str = "general",
     category_description: str | None = None,
+    upload_id: str | None = None,
 ) -> dict:
     """Persistent upload, validation, storage, and indexing for registered users."""
     content = await file.read()
     file_type = validate_upload_content(display_name, content)
 
+    set_upload_stage(upload_id, stage="extracting", owner_id=owner_id)
     docs = _extract_docs_from_bytes(display_name, file_type, content)
     if not docs:
+        set_upload_stage(
+            upload_id, stage="failed", owner_id=owner_id, error="Document produced no content after parsing."
+        )
         raise ValueError("Document produced no content after parsing.")
 
     storage = get_storage_backend()
@@ -253,8 +354,12 @@ async def _ingest_registered_user_document(
             document_id=doc_record.id,
             owner_id=owner_id,
             filename=display_name,
+            on_stage=lambda st: set_upload_stage(
+                upload_id, stage=st, owner_id=owner_id, document_id=doc_record.id
+            ),
         )
         repo.mark_processed(doc_record.id, chunk_count)
+        set_upload_stage(upload_id, stage="completed", owner_id=owner_id, document_id=doc_record.id)
         logger.info(
             "Processed user document id=%d owner=%d chunks=%d",
             doc_record.id, owner_id, chunk_count,
@@ -269,7 +374,11 @@ async def _ingest_registered_user_document(
             "category_description": category_description,
         }
     except Exception as exc:
-        repo.mark_failed(doc_record.id, _sanitize_processing_error(exc))
+        err_msg = _sanitize_processing_error(exc)
+        repo.mark_failed(doc_record.id, err_msg)
+        set_upload_stage(
+            upload_id, stage="failed", owner_id=owner_id, error=err_msg, document_id=doc_record.id
+        )
         raise
 
 

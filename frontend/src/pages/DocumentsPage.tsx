@@ -18,7 +18,8 @@ export function DocumentsPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [uploadCategory, setUploadCategory] = useState('general');
   const [uploadCategoryDesc, setUploadCategoryDesc] = useState('');
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadStage, setUploadStage] = useState<string | null>(null);
+  const [failedFile, setFailedFile] = useState<File | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
@@ -30,23 +31,46 @@ export function DocumentsPage() {
         limit: 50,
         offset: 0,
       }),
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const uploadMutation = useMutation({
-    mutationFn: (file: File) =>
-      documentsApi.upload(
-        file,
-        setUploadProgress,
-        uploadCategory,
-        uploadCategory === 'others' ? uploadCategoryDesc.trim() : undefined,
-      ),
-    onSuccess: () => {
-      setUploadProgress(null);
+    mutationFn: async (file: File) => {
+      const uploadId =
+        typeof crypto !== 'undefined' && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random()}`;
+      setFailedFile(null);
+      setUploadStage(`Uploading document: ${file.name}...`);
+      const poller = window.setInterval(() => {
+        void documentsApi
+          .getUploadStatus(uploadId)
+          .then((st) => {
+            if (st?.label) setUploadStage(`${st.label}: ${file.name}`);
+          })
+          .catch(() => {});
+      }, 400);
+      try {
+        return await documentsApi.upload(
+          file,
+          undefined,
+          uploadCategory,
+          uploadCategory === 'others' ? uploadCategoryDesc.trim() : undefined,
+          uploadId,
+        );
+      } finally {
+        window.clearInterval(poller);
+      }
+    },
+    onSuccess: (res) => {
+      setUploadStage(`Completed: "${res.filename}" (${res.chunks} chunks indexed).`);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
     },
-    onError: (err) => {
-      setUploadProgress(null);
+    onError: (err, file) => {
+      setUploadStage(null);
+      setFailedFile(file);
       setError(extractErrorMessage(err));
     },
   });
@@ -173,27 +197,27 @@ export function DocumentsPage() {
           </div>
         )}
 
-        {uploadProgress !== null && (
-          <div className="rounded-lg border border-slate-800 bg-slate-900 p-3">
-            <div className="mb-1 flex justify-between text-xs text-slate-300">
-              <span>Uploading & indexing...</span>
-              <span>{uploadProgress}%</span>
-            </div>
-            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-              <div
-                className="h-full bg-sky-500 transition-all"
-                style={{ width: `${uploadProgress}%` }}
-              />
-            </div>
+        {uploadStage && (
+          <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-4 py-2.5 text-xs text-sky-200">
+            {uploadStage}
           </div>
         )}
 
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
+            className="flex items-center justify-between gap-3 rounded-lg border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
           >
-            {error}
+            <span>{error}</span>
+            {failedFile && (
+              <button
+                type="button"
+                onClick={() => uploadMutation.mutate(failedFile)}
+                className="shrink-0 rounded-md border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/30"
+              >
+                Retry upload
+              </button>
+            )}
           </div>
         )}
 

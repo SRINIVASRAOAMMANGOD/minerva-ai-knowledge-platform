@@ -245,7 +245,7 @@ def get_usage_summary(
             func.coalesce(func.sum(UsageRecord.total_tokens), 0).label("total_tokens"),
             func.coalesce(func.sum(UsageRecord.estimated_cost), 0.0).label("cost"),
         )
-        .filter(flt)
+        .filter(flt, UsageRecord.status == "success")
         .group_by(UsageRecord.model_id, UsageRecord.pricing_tier)
         .all()
     )

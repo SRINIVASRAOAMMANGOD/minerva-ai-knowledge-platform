@@ -302,3 +302,29 @@ class TestUsageTrackingAndRelease:
         assert u3["requests_used"] == 1
         assert u3["requests_remaining"] == u3["requests_limit"] - 1
         assert u3["total_tokens"] == 18
+        assert len(u3["by_model"]) == 1
+        assert u3["by_model"][0]["requests"] == 1  # failed request excluded from by_model
+
+    def test_guest_limit_is_10_and_upload_stage_is_owner_scoped(self, make_client, monkeypatch):
+        monkeypatch.delenv("GUEST_FREE_REQUEST_LIMIT", raising=False)
+        monkeypatch.setenv("DISABLE_OPENROUTER_KEY_CHECK", "true")
+        guest_a = make_client()
+        guest_b = make_client()
+        guest_a.post("/guest/session")
+        guest_b.post("/guest/session")
+
+        assert guest_a.get("/usage").json()["requests_limit"] == 10
+
+        with patch("rag.qdrant_store.embed", side_effect=_fake_embed):
+            up = guest_a.post(
+                "/upload",
+                files={"file": ("stage.txt", b"Stage tracking test", "text/plain")},
+                data={"upload_id": "up-stage-123"},
+            )
+        assert up.status_code == 200
+        st_a = guest_a.get("/upload/status/up-stage-123")
+        assert st_a.status_code == 200
+        assert st_a.json()["stage"] == "completed"
+
+        # Guest B must not read Guest A's upload stage
+        assert guest_b.get("/upload/status/up-stage-123").status_code == 403

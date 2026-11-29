@@ -42,9 +42,11 @@ export function ChatPage() {
   const [selectedModelId, setSelectedModelId] = useState<string>('');
   const [uploadCategory, setUploadCategory] = useState<string>('general');
   const [uploadCategoryDesc, setUploadCategoryDesc] = useState<string>('');
+  const [failedUploadFile, setFailedUploadFile] = useState<File | null>(null);
 
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   const { data: convMeta } = useQuery({
     queryKey: ['conversation', activeConvId],
@@ -85,11 +87,34 @@ export function ChatPage() {
         offset: 0,
       }),
     enabled: libraryModalOpen,
+    staleTime: 0,
+    refetchOnMount: 'always',
   });
 
   const messages = activeConvId ? historyData?.items || optimisticMsgs : optimisticMsgs;
   const currentAttachments: DocumentItem[] = activeConvId ? attachedDocs : [];
   const attachedIds = new Set(currentAttachments.map((d) => d.id));
+
+  // Close attachment menu on outside click or Escape
+  useEffect(() => {
+    if (!menuOpen) return;
+    const handlePointerDown = (evt: MouseEvent) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(evt.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const handleEscape = (evt: globalThis.KeyboardEvent) => {
+      if (evt.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [menuOpen]);
 
   // Sync model selector with conversation model or default
   useEffect(() => {
@@ -147,6 +172,7 @@ export function ChatPage() {
     if (!question || sending || isQuotaBlocked) return;
 
     setError(null);
+    setMenuOpen(false);
     setInput('');
     setSending(true);
 
@@ -206,12 +232,8 @@ export function ChatPage() {
     }
   };
 
-  const handleChatUpload = async (e: ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    setMenuOpen(false);
-    if (!file || uploading) return;
-
+  const processChatFileUpload = async (file: File) => {
+    if (uploading) return;
     const validationError = validateClientFile(file);
     if (validationError) {
       setError(validationError);
@@ -223,8 +245,25 @@ export function ChatPage() {
     }
 
     setError(null);
-    setUploadStatus(`Uploading ${file.name}...`);
+    setFailedUploadFile(null);
+    const uploadId =
+      typeof crypto !== 'undefined' && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random()}`;
+    setUploadStatus(`Uploading document: ${file.name}...`);
     setUploading(true);
+
+    const poller = window.setInterval(() => {
+      void documentsApi
+        .getUploadStatus(uploadId)
+        .then((st) => {
+          if (st?.label) {
+            setUploadStatus(`${st.label}: ${file.name}`);
+          }
+        })
+        .catch(() => {});
+    }, 400);
+
     try {
       let targetConvId = activeConvId;
       if (!targetConvId) {
@@ -241,19 +280,30 @@ export function ChatPage() {
         undefined,
         uploadCategory,
         uploadCategory === 'others' ? uploadCategoryDesc.trim() : undefined,
+        uploadId,
       );
       if (res.document_id && targetConvId) {
         await chatApi.attachDocument(targetConvId, res.document_id);
         await queryClient.invalidateQueries({ queryKey: ['conv-docs', targetConvId] });
       }
-      setUploadStatus(`Uploaded "${res.filename}" (${res.chunks} chunks).`);
+      setUploadStatus(`Completed: "${res.filename}" (${res.chunks} chunks indexed).`);
       void queryClient.invalidateQueries({ queryKey: ['documents'] });
     } catch (err) {
       setUploadStatus(null);
+      setFailedUploadFile(file);
       setError(extractErrorMessage(err));
     } finally {
+      window.clearInterval(poller);
       setUploading(false);
     }
+  };
+
+  const handleChatUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    setMenuOpen(false);
+    if (!file) return;
+    await processChatFileUpload(file);
   };
 
   const handleAttachFromLibrary = async (doc: DocumentItem) => {
@@ -412,9 +462,18 @@ export function ChatPage() {
           {error && (
             <div
               role="alert"
-              className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
+              className="flex items-center justify-between gap-3 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300"
             >
-              {error}
+              <span>{error}</span>
+              {failedUploadFile && (
+                <button
+                  type="button"
+                  onClick={() => void processChatFileUpload(failedUploadFile)}
+                  className="shrink-0 rounded-md border border-rose-400/50 bg-rose-500/20 px-2.5 py-1 text-[11px] font-medium text-rose-100 hover:bg-rose-500/30"
+                >
+                  Retry upload
+                </button>
+              )}
             </div>
           )}
 
@@ -466,7 +525,7 @@ export function ChatPage() {
             aria-label="Upload document in chat"
           />
 
-          <div className="relative">
+          <div ref={menuContainerRef} className="relative">
             <button
               type="button"
               onClick={() => setMenuOpen((o) => !o)}
@@ -511,7 +570,10 @@ export function ChatPage() {
                 )}
                 <button
                   type="button"
-                  onClick={() => fileInputRef.current?.click()}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    fileInputRef.current?.click();
+                  }}
                   className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs text-slate-200 hover:bg-slate-800"
                 >
                   <Upload className="h-3.5 w-3.5 text-sky-400" />
@@ -535,7 +597,10 @@ export function ChatPage() {
           <textarea
             rows={1}
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              if (menuOpen) setMenuOpen(false);
+              setInput(e.target.value);
+            }}
             onKeyDown={handleKeyDown}
             placeholder="Ask a question... (Enter to send, Shift+Enter for new line)"
             aria-label="Message input"

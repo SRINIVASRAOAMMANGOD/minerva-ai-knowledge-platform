@@ -24,6 +24,7 @@ export const documentsApi = {
     onProgress?: (pct: number) => void,
     category?: string,
     categoryDescription?: string,
+    uploadId?: string,
   ) => {
     const form = new FormData();
     form.append('file', file);
@@ -33,6 +34,9 @@ export const documentsApi = {
     if (category === 'others' && categoryDescription?.trim()) {
       form.append('category_description', categoryDescription.trim());
     }
+    if (uploadId) {
+      form.append('upload_id', uploadId);
+    }
     const { data } = await apiClient.post<UploadResponse>('/upload', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       onUploadProgress: (evt) => {
@@ -41,6 +45,17 @@ export const documentsApi = {
         }
       },
     });
+    return data;
+  },
+
+  getUploadStatus: async (uploadId: string) => {
+    const { data } = await apiClient.get<{
+      upload_id: string;
+      stage: string;
+      label: string;
+      error?: string | null;
+      document_id?: number | null;
+    }>(`/upload/status/${encodeURIComponent(uploadId)}`);
     return data;
   },
 
