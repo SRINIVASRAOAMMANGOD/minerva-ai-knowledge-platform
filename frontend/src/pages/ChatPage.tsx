@@ -27,7 +27,7 @@ import { DOCUMENT_CATEGORIES, getCategoryLabel } from '../utils/documentCategori
 import { validateClientFile } from '../utils/fileValidation';
 
 export function ChatPage() {
-  const { user } = useAuth();
+  const { user, isGuest } = useAuth();
   const { conversationId } = useParams<{ conversationId?: string }>();
   const activeConvId = conversationId ? Number(conversationId) : null;
   const navigate = useNavigate();
@@ -726,18 +726,30 @@ export function ChatPage() {
                 aria-label="Select model"
                 value={selectedModelId}
                 onChange={(e) => void handleModelChange(e.target.value)}
-                className="max-w-[180px] bg-transparent text-[11px] font-medium text-zinc-800 focus:outline-none dark:text-zinc-200"
+                className="max-w-[min(62vw,240px)] bg-transparent text-[11px] font-medium text-zinc-800 focus:outline-none dark:text-zinc-200"
               >
-                {(modelsData?.models || []).map((m) => (
-                  <option
-                    key={m.id}
-                    value={m.id}
-                    disabled={!m.eligible}
-                    className="bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
-                  >
-                    {m.display_name} {!m.eligible ? '(Sign in required)' : ''}
-                  </option>
-                ))}
+                {(modelsData?.models || []).map((m) => {
+                  const compactName = m.display_name.replace(/^(NVIDIA|Google|Anthropic) /, '');
+                  const modelLabel = isGuest
+                    ? compactName.replace(' (Free)', ' · Free')
+                    : m.display_name;
+                  const accessLabel = !m.eligible
+                    ? isGuest
+                      ? ' · Sign in'
+                      : ' (Sign in required)'
+                    : '';
+
+                  return (
+                    <option
+                      key={m.id}
+                      value={m.id}
+                      disabled={!m.eligible}
+                      className="bg-white text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
+                    >
+                      {modelLabel}{accessLabel}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           </div>
