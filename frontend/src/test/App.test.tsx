@@ -433,6 +433,63 @@ describe('Phase 9 React Frontend', () => {
     expect(await screen.findByText('1 / 20')).toBeInTheDocument();
   });
 
+  it('keeps a non-default model selected for a new conversation', async () => {
+    const user = userEvent.setup();
+    vi.mocked(authApi.getMe).mockResolvedValue({
+      id: 1,
+      email: 'alice@example.com',
+      full_name: 'Alice',
+      is_active: true,
+      is_guest: false,
+      created_at: new Date().toISOString(),
+    });
+    vi.mocked(modelsUsageApi.getModels).mockResolvedValue({
+      default_model_id: 'google/gemini-2.5-flash-lite',
+      models: [
+        {
+          id: 'nvidia/nemotron-3.5-lightning:free',
+          display_name: 'NVIDIA Nemotron 3.5 Lightning (Free)',
+          description: 'Free model',
+          category: 'free',
+          is_free: true,
+          enabled: true,
+          eligible: true,
+          input_price_per_1m: 0,
+          output_price_per_1m: 0,
+        },
+        {
+          id: 'google/gemini-2.5-flash-lite',
+          display_name: 'Google Gemini 2.5 Flash Lite',
+          description: 'Balanced model',
+          category: 'balanced',
+          is_free: false,
+          enabled: true,
+          eligible: true,
+          input_price_per_1m: 0.1,
+          output_price_per_1m: 0.4,
+        },
+        {
+          id: 'anthropic/claude-sonnet-4.6',
+          display_name: 'Anthropic Claude Sonnet 4.6',
+          description: 'Premium model',
+          category: 'premium',
+          is_free: false,
+          enabled: true,
+          eligible: true,
+          input_price_per_1m: 3,
+          output_price_per_1m: 15,
+        },
+      ],
+    });
+
+    renderApp('/chat');
+    const modelSelect = await screen.findByLabelText('Select model');
+    await screen.findByRole('option', { name: 'Anthropic Claude Sonnet 4.6' });
+    await user.selectOptions(modelSelect, 'anthropic/claude-sonnet-4.6');
+
+    expect(modelSelect).toHaveValue('anthropic/claude-sonnet-4.6');
+  });
+
   it('starts a fresh guest session on page refresh without restoring previous conversation', async () => {
     vi.mocked(authApi.getMe).mockRejectedValueOnce(new Error('401'));
     vi.mocked(authApi.startGuestSession).mockResolvedValueOnce({

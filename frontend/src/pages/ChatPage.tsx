@@ -142,10 +142,10 @@ export function ChatPage() {
       setSelectedModelId(convMeta.model_id);
     } else if (!activeConvId && modelsData?.default_model_id) {
       setSelectedModelId(modelsData.default_model_id);
-    } else if (!selectedModelId && modelsData?.default_model_id) {
-      setSelectedModelId(modelsData.default_model_id);
+    } else if (modelsData?.default_model_id) {
+      setSelectedModelId((current) => current || modelsData.default_model_id);
     }
-  }, [activeConvId, convMeta?.model_id, modelsData?.default_model_id, selectedModelId]);
+  }, [activeConvId, convMeta?.model_id, modelsData?.default_model_id]);
 
   useEffect(() => {
     setOptimisticMsgs([]);
